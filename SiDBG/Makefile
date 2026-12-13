@@ -25,8 +25,10 @@ TARGET = SiDBG
 SRCS = SiDBG_main.c \
        meta/meta.c \
        core/log.c \
-       prctl/prctl.c \
-       prctl/status.c
+       core/state.c \
+       core/inflight.c \
+       core/channel.c \
+       reboot/reboot.c
 OBJS = $(SRCS:.c=.o)
 
 all: $(TARGET).kpm

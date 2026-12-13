@@ -3,9 +3,12 @@
 #include <ktypes.h>
 #include <kpmodule.h>
 
+#include "core/channel.h"
 #include "core/log.h"
+#include "core/state.h"
 #include "core/defs/errno.h"
-#include "prctl/prctl.h"
+#include "core/defs/state.h"
+#include "reboot/reboot.h"
 
 static long sidbg_init(const char *args, const char *event, void *reserved)
 {
@@ -16,11 +19,22 @@ static long sidbg_init(const char *args, const char *event, void *reserved)
     (void)reserved;
 
     kpm_log_init();
-    ret = kpm_prctl_init();
+
+    ret = sidbg_channel_init();
     if (ret < 0) {
-        kpm_dbg("init failed: %ld\n", ret);
+        kpm_dbg("channel init failed: %ld\n", ret);
         return ret;
     }
+
+    ret = sidbg_reboot_init();
+    if (ret < 0) {
+        kpm_dbg("reboot init failed: %ld\n", ret);
+        sidbg_channel_off();
+        return ret;
+    }
+
+    sidbg_state_set(SIDBG_STATE_CHANNEL_ON);
+    kpm_dbg("channel up\n");
     return 0;
 }
 
@@ -29,7 +43,7 @@ static long sidbg_ctl0(const char *ctl_args, char *__user out_msg, int outlen)
     (void)ctl_args;
     (void)out_msg;
     (void)outlen;
-    return -KPM_E_DISABLED;
+    return -SIDBG_ENOSYS;
 }
 
 static long sidbg_ctl1(void *a1, void *a2, void *a3)
@@ -37,14 +51,16 @@ static long sidbg_ctl1(void *a1, void *a2, void *a3)
     (void)a1;
     (void)a2;
     (void)a3;
-    return -KPM_E_DISABLED;
+    return -SIDBG_ENOSYS;
 }
 
 static long sidbg_exit(void *reserved)
 {
     (void)reserved;
-    kpm_prctl_exit();
-    kpm_dbg("exit\n");
+    sidbg_state_clear(SIDBG_STATE_CHANNEL_ON);
+    sidbg_reboot_exit();
+    sidbg_channel_off();
+    kpm_dbg("channel down\n");
     return 0;
 }
 
