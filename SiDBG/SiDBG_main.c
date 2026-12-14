@@ -4,10 +4,12 @@
 #include <kpmodule.h>
 
 #include "core/channel.h"
+#include "core/ksyms.h"
 #include "core/log.h"
 #include "core/state.h"
 #include "core/defs/errno.h"
 #include "core/defs/state.h"
+#include "mem/dma/dma.h"
 #include "reboot/reboot.h"
 
 static long sidbg_init(const char *args, const char *event, void *reserved)
@@ -20,21 +22,33 @@ static long sidbg_init(const char *args, const char *event, void *reserved)
 
     kpm_log_init();
 
+    ret = sidbg_ksyms_init();
+    if (ret < 0) {
+        kpm_err("ksyms init failed: %ld\n", ret);
+        return ret;
+    }
+
     ret = sidbg_channel_init();
     if (ret < 0) {
-        kpm_dbg("channel init failed: %ld\n", ret);
+        kpm_err("channel init failed: %ld\n", ret);
         return ret;
     }
 
     ret = sidbg_reboot_init();
     if (ret < 0) {
-        kpm_dbg("reboot init failed: %ld\n", ret);
+        kpm_err("reboot init failed: %ld\n", ret);
         sidbg_channel_off();
         return ret;
     }
 
+    ret = sidbg_mem_init();
+    if (ret < 0)
+        kpm_err("mem init failed: %ld\n", ret);
+    else
+        sidbg_state_set(SIDBG_STATE_MEM_DMA_OK);
+
     sidbg_state_set(SIDBG_STATE_CHANNEL_ON);
-    kpm_dbg("channel up\n");
+    kpm_info("channel up\n");
     return 0;
 }
 
@@ -58,9 +72,10 @@ static long sidbg_exit(void *reserved)
 {
     (void)reserved;
     sidbg_state_clear(SIDBG_STATE_CHANNEL_ON);
+    sidbg_state_clear(SIDBG_STATE_MEM_DMA_OK);
     sidbg_reboot_exit();
     sidbg_channel_off();
-    kpm_dbg("channel down\n");
+    kpm_info("channel down\n");
     return 0;
 }
 

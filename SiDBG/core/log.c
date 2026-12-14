@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
+#include <compiler.h>
 #include <ktypes.h>
 #include <kallsyms.h>
 
@@ -7,7 +8,12 @@
 #define SIDBG_LOG_WINDOW_NS   5000000000ULL
 #define SIDBG_LOG_WINDOW_MAX  16
 
-void (*g_sidbg_printk)(const char *fmt, ...);
+typedef __builtin_va_list va_list;
+#define va_start(ap, last) __builtin_va_start(ap, last)
+#define va_end(ap)         __builtin_va_end(ap)
+
+/* vprintk formats with a va_list; printk cannot forward one. */
+static int (*g_vprintk)(const char *fmt, va_list args);
 
 static uint64_t g_win_start;
 static uint32_t g_win_lines;
@@ -27,22 +33,29 @@ static uint64_t cntvct_ns(void)
 
 void kpm_log_init(void)
 {
-    if (g_sidbg_printk)
+    if (g_vprintk)
         return;
-    g_sidbg_printk = (void (*)(const char *, ...))
-        kallsyms_lookup_name("_printk");
-    if (!g_sidbg_printk)
-        g_sidbg_printk = (void (*)(const char *, ...))
-            kallsyms_lookup_name("printk");
+    g_vprintk = (int (*)(const char *, va_list))
+        kallsyms_lookup_name("vprintk");
 }
 
-int kpm_log_allow(void)
+static void log_direct(const char *fmt, ...)
+{
+    va_list ap;
+
+    va_start(ap, fmt);
+    g_vprintk(fmt, ap);
+    va_end(ap);
+}
+
+/* Shared rate limit: 16 lines per 5 s window, drops counted and reported. */
+static int log_allow(void)
 {
     uint64_t now = cntvct_ns();
 
     if (now - g_win_start >= SIDBG_LOG_WINDOW_NS) {
-        if (g_win_drop && g_sidbg_printk)
-            g_sidbg_printk("SiDBG: suppressed %u\n", g_win_drop);
+        if (g_win_drop && g_vprintk)
+            log_direct("SiDBG: suppressed %u\n", g_win_drop);
         g_win_drop = 0;
         g_win_lines = 0;
         g_win_start = now;
@@ -53,4 +66,15 @@ int kpm_log_allow(void)
     }
     g_win_lines++;
     return 1;
+}
+
+void kpm_log_v(const char *fmt, ...)
+{
+    va_list ap;
+
+    if (!g_vprintk || !log_allow())
+        return;
+    va_start(ap, fmt);
+    g_vprintk(fmt, ap);
+    va_end(ap);
 }

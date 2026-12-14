@@ -1,0 +1,31 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+#ifndef SIDBG_WALK_H
+#define SIDBG_WALK_H
+
+#include <ktypes.h>
+
+void sidbg_va_params_init(void);
+uint64_t sidbg_tcr(void);
+int sidbg_user_va_bits(void);
+uint32_t sidbg_user_page_shift(void);
+int sidbg_kernel_va_bits(void);
+uint32_t sidbg_kernel_page_shift(void);
+
+/* Resolves phys for vaddr through the pgd at pgd_va. 0 on success. */
+int sidbg_walk(uint64_t pgd_va, uint64_t vaddr, uint64_t *out_phys);
+
+typedef struct {
+    void *pid;
+    void *task;
+    void *mm;
+    uint64_t pgd;
+} sidbg_proc_t;
+
+void *sidbg_current(void);
+int sidbg_proc_init(void);
+int sidbg_proc_calibrate(uint64_t known_va);
+int sidbg_proc_acquire(int pid, sidbg_proc_t *out);
+void sidbg_proc_release(sidbg_proc_t *p);
+int sidbg_pgd_offset(void);
+
+#endif /* SIDBG_WALK_H */

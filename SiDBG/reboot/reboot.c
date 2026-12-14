@@ -108,7 +108,7 @@ long sidbg_reboot_init(void)
     if (g_slot)
         return -SIDBG_EBUSY;
     if (!sys_call_table) {
-        kpm_dbg("sys_call_table unavailable\n");
+        kpm_err("sys_call_table unavailable\n");
         return -SIDBG_ENODEV;
     }
 
@@ -127,13 +127,13 @@ long sidbg_reboot_init(void)
         return 0;
     }
 
-    kpm_dbg("table write rejected, retry through chain\n");
+    kpm_warn("table write rejected, retry through chain\n");
     if (g_origin)
         fp_unhook(g_slot, (void *)g_origin);
 
     err = fp_hook_wrap(g_slot, argno, reboot_before_fn(), 0, 0);
     if (err != HOOK_NO_ERR) {
-        kpm_dbg("reboot hook failed: %d\n", (int)err);
+        kpm_err("reboot hook failed: %d\n", (int)err);
         g_slot = 0;
         return -SIDBG_ENODEV;
     }

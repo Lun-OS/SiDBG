@@ -5,14 +5,21 @@
 extern void (*g_sidbg_printk)(const char *fmt, ...);
 
 void kpm_log_init(void);
+void kpm_log_v(const char *fmt, ...);
 
-/* Returns 1 when the line may be printed, 0 when rate limited. */
-int kpm_log_allow(void);
+/* Levelled output, all subject to the shared rate limit window.
+ * err: init failure or a feature left disabled.
+ * warn: degradation, fallback taken, service continues.
+ * info: one-shot lifecycle and calibration summaries.
+ * dbg: per-request tracing, compiled out unless SIDBG_LOG_DEBUG. */
+#define kpm_err(fmt, ...)   kpm_log_v("SiDBG: err: " fmt, ##__VA_ARGS__)
+#define kpm_warn(fmt, ...)  kpm_log_v("SiDBG: warn: " fmt, ##__VA_ARGS__)
+#define kpm_info(fmt, ...)  kpm_log_v("SiDBG: " fmt, ##__VA_ARGS__)
 
-#define kpm_dbg(fmt, ...)                                                \
-    do {                                                                 \
-        if (g_sidbg_printk && kpm_log_allow())                           \
-            g_sidbg_printk("SiDBG: " fmt, ##__VA_ARGS__);                \
-    } while (0)
+#ifdef SIDBG_LOG_DEBUG
+#define kpm_dbg(fmt, ...)   kpm_log_v("SiDBG: dbg: " fmt, ##__VA_ARGS__)
+#else
+#define kpm_dbg(fmt, ...)   do { } while (0)
+#endif
 
 #endif /* SIDBG_LOG_H */

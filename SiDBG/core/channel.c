@@ -7,44 +7,33 @@
 #include "core/channel.h"
 #include "core/inflight.h"
 #include "core/log.h"
-#include "core/state.h"
+#include "core/uaccess.h"
 #include "core/api/uapi.h"
 #include "core/defs/errno.h"
+#include "ioctl/dispatch.h"
 
 #define SIDBG_FOPS_SLOTS  24
-#define SIDBG_ERRNO_MAX   4095UL
+#define SIDBG_ERR_PTR_MAX 4095UL
 #define SIDBG_ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
 
 struct file;
 
-typedef struct file *(*sidbg_getfile_fn)(const char *name, const void *fops,
-                                         void *priv, int flags);
-typedef int (*sidbg_getfd_fn)(unsigned int flags);
-typedef void (*sidbg_putfd_fn)(unsigned int fd);
-typedef void (*sidbg_fdinstall_fn)(unsigned int fd, struct file *file);
-typedef long (*sidbg_copyout_fn)(void __user *to, const void *from, unsigned long n);
+typedef struct file *(*getfile_fn)(const char *name, const void *fops, void *priv, int flags);
+typedef int (*getfd_fn)(unsigned int flags);
+typedef void (*putfd_fn)(unsigned int fd);
+typedef void (*fdinstall_fn)(unsigned int fd, struct file *file);
 
 static uintptr_t g_fops[SIDBG_FOPS_SLOTS];
-static int g_fops_slot = -1;
 static int g_on;
 
-static sidbg_getfile_fn g_getfile;
-static sidbg_getfd_fn g_getfd;
-static sidbg_putfd_fn g_putfd;
-static sidbg_fdinstall_fn g_fdinstall;
-static sidbg_copyout_fn g_copyout;
-
-static long channel_copy_out(void __user *to, const void *from, unsigned long n)
-{
-    if (!g_copyout)
-        return -SIDBG_ENODEV;
-    return g_copyout(to, from, n) ? -SIDBG_EFAULT : 0;
-}
+static getfile_fn g_getfile;
+static getfd_fn g_getfd;
+static putfd_fn g_putfd;
+static fdinstall_fn g_fdinstall;
 
 /* Runs as f_op->unlocked_ioctl of the channel handle. */
 static long channel_ioctl(void *file, unsigned int cmd, unsigned long arg)
 {
-    uint64_t state;
     long ret;
 
     (void)file;
@@ -55,27 +44,12 @@ static long channel_ioctl(void *file, unsigned int cmd, unsigned long arg)
         return -SIDBG_EPERM;
 
     sidbg_inflight_inc();
-    switch (cmd) {
-    case SIDBG_IOC_STATUS:
-        if (!arg) {
-            ret = -SIDBG_EINVAL;
-            break;
-        }
-        state = sidbg_state_get();
-        ret = channel_copy_out((void __user *)arg, &state, sizeof(state));
-        break;
-    default:
-        ret = -SIDBG_ENOTTY;
-        break;
-    }
+    ret = sidbg_ioctl_dispatch(cmd, arg);
     sidbg_inflight_dec();
     return ret;
 }
 
-/*
- * Resolve the unlocked_ioctl field index from a live file_operations whose
- * handler symbol is known, so the layout follows the running kernel.
- */
+/* Resolves the unlocked_ioctl index from a live fops with a known handler. */
 static int channel_fops_slot(void)
 {
     static const char *const names[] = {
@@ -106,31 +80,32 @@ static int channel_fops_slot(void)
 long sidbg_channel_init(void)
 {
     int slot;
+    long ret;
 
     if (g_on)
         return -SIDBG_EBUSY;
 
+    ret = sidbg_uaccess_init();
+    if (ret < 0)
+        return ret;
+
     slot = channel_fops_slot();
     if (slot < 0) {
-        kpm_dbg("fops slot unresolved\n");
+        kpm_err("fops slot unresolved\n");
         return -SIDBG_ENODEV;
     }
 
-    g_getfile = (sidbg_getfile_fn)kallsyms_lookup_name("anon_inode_getfile");
-    g_getfd = (sidbg_getfd_fn)kallsyms_lookup_name("get_unused_fd_flags");
-    g_putfd = (sidbg_putfd_fn)kallsyms_lookup_name("put_unused_fd");
-    g_fdinstall = (sidbg_fdinstall_fn)kallsyms_lookup_name("fd_install");
-    g_copyout = (sidbg_copyout_fn)kallsyms_lookup_name("_copy_to_user");
-    if (!g_copyout)
-        g_copyout = (sidbg_copyout_fn)kallsyms_lookup_name("__arch_copy_to_user");
+    g_getfile = (getfile_fn)kallsyms_lookup_name("anon_inode_getfile");
+    g_getfd = (getfd_fn)kallsyms_lookup_name("get_unused_fd_flags");
+    g_putfd = (putfd_fn)kallsyms_lookup_name("put_unused_fd");
+    g_fdinstall = (fdinstall_fn)kallsyms_lookup_name("fd_install");
 
-    if (!g_getfile || !g_getfd || !g_putfd || !g_fdinstall || !g_copyout) {
-        kpm_dbg("channel symbols missing\n");
+    if (!g_getfile || !g_getfd || !g_putfd || !g_fdinstall) {
+        kpm_err("channel symbols missing\n");
         return -SIDBG_ENODEV;
     }
 
     g_fops[slot] = (uintptr_t)channel_ioctl;
-    g_fops_slot = slot;
     g_on = 1;
     return 0;
 }
@@ -140,14 +115,13 @@ void sidbg_channel_off(void)
     g_on = 0;
 }
 
-/* Returns 0 after the fd number is copied out, or a negative errno. */
+/* Returns 0 after the fd number is copied out. */
 long sidbg_channel_open(void __user *uout)
 {
     struct file *file;
     uintptr_t addr;
     int fd;
     int ufd;
-    long ret;
 
     if (!g_on)
         return -SIDBG_ENODEV;
@@ -162,7 +136,7 @@ long sidbg_channel_open(void __user *uout)
 
     file = g_getfile("sidbg", g_fops, 0, SIDBG_O_RDONLY);
     addr = (uintptr_t)file;
-    if (addr >= (uintptr_t)-SIDBG_ERRNO_MAX) {
+    if (addr >= (uintptr_t)-SIDBG_ERR_PTR_MAX) {
         g_putfd((unsigned int)fd);
         return (long)addr;
     }
@@ -170,8 +144,9 @@ long sidbg_channel_open(void __user *uout)
     g_fdinstall((unsigned int)fd, file);
 
     ufd = fd;
-    ret = channel_copy_out(uout, &ufd, sizeof(ufd));
-    if (ret < 0)
-        kpm_dbg("fd copy failed, fd %d stays open\n", fd);
-    return ret;
+    if (sidbg_copy_to_user(uout, &ufd, sizeof(ufd))) {
+        kpm_warn("fd copy failed, fd %d stays open\n", fd);
+        return -SIDBG_EFAULT;
+    }
+    return 0;
 }

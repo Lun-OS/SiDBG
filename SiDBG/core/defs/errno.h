@@ -3,6 +3,7 @@
 #define SIDBG_ERRNO_H
 
 #define SIDBG_EPERM    1
+#define SIDBG_ESRCH    3
 #define SIDBG_ENOMEM   12
 #define SIDBG_EFAULT   14
 #define SIDBG_EBUSY    16

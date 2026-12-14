@@ -20,6 +20,11 @@ CFLAGS = -Wall -Wextra -O2 -nostdlib -ffreestanding -fno-builtin \
          -mgeneral-regs-only -fno-stack-protector -fno-omit-frame-pointer \
          -fvisibility=hidden -fmerge-constants
 
+# DEBUG=1 keeps the dbg-level log lines; the default build removes them.
+ifneq ($(DEBUG),)
+    CFLAGS += -DSIDBG_LOG_DEBUG
+endif
+
 TARGET = SiDBG
 
 SRCS = SiDBG_main.c \
@@ -27,7 +32,21 @@ SRCS = SiDBG_main.c \
        core/log.c \
        core/state.c \
        core/inflight.c \
+       core/uaccess.c \
+       core/ksyms.c \
        core/channel.c \
+       ioctl/dispatch.c \
+       ioctl/status.c \
+       ioctl/mem.c \
+       mem/walk/va_params.c \
+       mem/walk/walk.c \
+       mem/walk/proc.c \
+       mem/phys/layout.c \
+       mem/phys/guard.c \
+       mem/phys/cache.c \
+       mem/dma/dma.c \
+       mem/dma/map.c \
+       mem/dma/wb.c \
        reboot/reboot.c
 OBJS = $(SRCS:.c=.o)
 
