@@ -10,6 +10,7 @@
 #include "core/defs/errno.h"
 #include "core/defs/state.h"
 #include "mem/dma/dma.h"
+#include "mem/text/text.h"
 #include "reboot/reboot.h"
 
 static long sidbg_init(const char *args, const char *event, void *reserved)
@@ -73,6 +74,7 @@ static long sidbg_exit(void *reserved)
     (void)reserved;
     sidbg_state_clear(SIDBG_STATE_CHANNEL_ON);
     sidbg_state_clear(SIDBG_STATE_MEM_DMA_OK);
+    sidbg_text_exit();
     sidbg_reboot_exit();
     sidbg_channel_off();
     kpm_info("channel down\n");

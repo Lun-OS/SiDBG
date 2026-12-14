@@ -40,6 +40,11 @@
 #define SIDBG_IOC_PHYS_READ_WB   SIDBG_IOC(SIDBG_IOC_RW, 'S', 16, 24)
 #define SIDBG_IOC_PHYS_WRITE_WB  SIDBG_IOC(SIDBG_IOC_RW, 'S', 17, 24)
 
+/* arg is struct sidbg_phys_req; buf carries the bytes to write. */
+#define SIDBG_IOC_TEXT_WRITE_HP  SIDBG_IOC(SIDBG_IOC_RW, 'S', 18, 24)
+#define SIDBG_IOC_TEXT_WRITE_BB  SIDBG_IOC(SIDBG_IOC_RW, 'S', 19, 24)
+#define SIDBG_IOC_TEXT_RESTORE   SIDBG_IOC(SIDBG_IOC_RW, 'S', 20, 24)
+
 struct sidbg_mem_req {
     uint32_t pid;
     uint32_t len;

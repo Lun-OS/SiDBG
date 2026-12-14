@@ -47,6 +47,7 @@ SRCS = SiDBG_main.c \
        mem/dma/dma.c \
        mem/dma/map.c \
        mem/dma/wb.c \
+       mem/text/text.c \
        reboot/reboot.c
 OBJS = $(SRCS:.c=.o)
 

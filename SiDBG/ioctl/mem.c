@@ -4,6 +4,7 @@
 
 #include "ioctl/dispatch.h"
 #include "mem/dma/dma.h"
+#include "mem/text/text.h"
 #include "mem/walk/walk.h"
 #include "core/api/uapi.h"
 #include "core/log.h"
@@ -75,6 +76,9 @@ long sidbg_ioc_mem(unsigned int cmd, unsigned long arg)
 
     if (!arg)
         return -SIDBG_EINVAL;
+    if (cmd == SIDBG_IOC_TEXT_WRITE_HP || cmd == SIDBG_IOC_TEXT_WRITE_BB ||
+        cmd == SIDBG_IOC_TEXT_RESTORE)
+        return sidbg_ioc_text(cmd, arg);
     if (desc_of(cmd, &desc) < 0)
         return -SIDBG_ENOTTY;
 
