@@ -17,7 +17,6 @@
 struct trace_target {
     void *task;
     uint32_t pid;
-    uint8_t stopping;
 };
 
 int sidbg_trace_init(void);
@@ -30,10 +29,22 @@ void sidbg_trace_state(struct sidbg_trace_state *out);
 
 /* step.c: keep the die-chain hook / do_el0_softstep replacement mounted
  * while at least one target is live. */
-int trace_step_probe_on(void);
+int trace_step_probe_on(uint64_t fault_info_addr, uint64_t ssh_addr,
+                        uint64_t user_en_addr, uint64_t user_dis_addr,
+                        uint64_t on_each_cpu_addr, uint64_t smp_call_fn_addr);
+void trace_step_enable(void *task);
+void trace_step_disable(void *task);
 void trace_step_probe_off(void);
+void trace_step_cpu_clear(void);
 struct trace_target *trace_step_find(void *task);
-void trace_step_stop_complete(void *task);
+extern uint32_t g_soft_calls;
+extern uint32_t g_probe_mode;
+extern uint64_t g_diag_tif;
+extern uint64_t g_diag_stack;
+extern uint64_t g_diag_pstate;
+extern uint64_t g_fault_info_slot(void);
+extern uint64_t g_user_en_addr;
+extern uint64_t g_user_dis_addr;
 void trace_step_push(const struct sidbg_trace_step *e);
 uint32_t trace_step_pids(uint32_t *out, uint32_t max);
 

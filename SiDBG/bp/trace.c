@@ -78,7 +78,6 @@ static struct trace_target *target_add(struct trace_target *tbl,
     t = &tbl[(*n)++];
     t->task = task;
     t->pid = pid;
-    t->stopping = 0;
     return t;
 }
 
@@ -109,16 +108,6 @@ struct trace_target *trace_step_find(void *task)
 struct trace_target *trace_sys_find(void *task)
 {
     return target_find(g_sys_targets, g_sys_targets_n, task);
-}
-
-void trace_step_stop_complete(void *task)
-{
-    struct trace_target *t = target_find(g_step_targets, g_step_targets_n,
-                                         task);
-
-    if (t && t->stopping)
-        target_drop(g_step_targets, &g_step_targets_n, t, &g_step_need,
-                    trace_step_probe_off);
 }
 
 void trace_step_push(const struct sidbg_trace_step *e)
@@ -178,11 +167,27 @@ long sidbg_trace_set(const struct sidbg_trace_set_req *req)
             sidbg_task_put(task);
             return 0;
         }
-        if (!kf_user_enable_single_step || !kf_user_disable_single_step) {
-            sidbg_task_put(task);
-            return -SIDBG_ENODEV;
+
+        kpm_dbg("diag: set req fi=%llx ssh=%llx en=%llx dis=%llx oec=%llx\n",
+                req->fault_info_addr, req->ssh_addr, req->user_en_addr,
+                req->user_dis_addr, req->on_each_cpu_addr);
+        /* KP-lookup vs controller-provided comparison for six symbols. */
+        {
+            const char *names[6] = { "debug_fault_info",
+                                     "single_step_handler",
+                                     "user_enable_single_step",
+                                     "user_disable_single_step",
+                                     "on_each_cpu", "smp_call_function" };
+            int ni;
+
+            for (ni = 0; ni < 6; ni++)
+                kpm_dbg("diag: kp %s=%llx\n", names[ni],
+                        (uint64_t)kallsyms_lookup_name(names[ni]));
         }
-        rc = trace_step_probe_on();
+        rc = trace_step_probe_on(req->fault_info_addr, req->ssh_addr,
+                                 req->user_en_addr, req->user_dis_addr,
+                                 req->on_each_cpu_addr,
+                                 req->smp_call_fn_addr);
         if (rc != 0) {
             sidbg_task_put(task);
             return rc;
@@ -207,7 +212,7 @@ long sidbg_trace_set(const struct sidbg_trace_set_req *req)
             return -SIDBG_ENOMEM;
         }
         g_step_need++;
-        kf_user_enable_single_step(task);
+        trace_step_enable(task);
         return 0;
     }
 
@@ -310,10 +315,11 @@ void sidbg_trace_clear(const struct sidbg_trace_clear_req *req)
 
 void sidbg_trace_state(struct sidbg_trace_state *out)
 {
-    out->step_support = (kf_step_hook_register != 0 ||
-                         kf_do_el0_softstep != 0) &&
-                        kf_user_enable_single_step != 0 &&
-                        kf_user_disable_single_step != 0 ? 0 : -SIDBG_ENODEV;
+    uint32_t i;
+
+
+    out->step_support = kf_do_el0_softstep != 0 ||
+                        g_user_en_addr != 0 ? 0 : -SIDBG_ENODEV;
     out->sys_support = kf_tracepoint_probe_register != 0 &&
                        kf_tracepoint_probe_unregister != 0 &&
                        kf_tp_sys_enter != 0 && kf_tp_sys_exit != 0
@@ -324,10 +330,32 @@ void sidbg_trace_state(struct sidbg_trace_state *out)
     out->sys_dropped = g_sys_dropped;
     out->step_count = g_step_count;
     out->sys_count = g_sys_count;
+    out->diag_tif = g_diag_tif;
+    out->diag_stack = g_diag_stack;
+    out->diag_pstate = g_diag_pstate;
+    /* Live HWSS slot value: our handler means the takeover still holds. */
+    out->diag_rsvd = g_fault_info_slot();
+    /* Poll MDSCR.SS on this (pinned) CPU; 1 seen once proves the
+     * ret-to-user enable path runs for the target. */
+    {
+        uint64_t seen = 0;
+        uint32_t n;
+
+        for (n = 0; n < 400000u && !seen; n++) {
+            uint64_t v;
+
+            asm volatile("mrs %0, mdscr_el1" : "=r"(v));
+            seen = v & 1;
+        }
+        g_diag_pstate = seen;
+    }
+    kpm_dbg("diag: soft_calls=%u mode=%u\n", g_soft_calls, g_probe_mode);
 }
 
-/* Stops one target: step targets enter the stopping state and leave when
- * step.c swallows the stray step; syscall targets leave immediately. */
+/* Stops one target. The step target leaves the table immediately: the
+ * module disables stepping, drops the entry, and restores the fault
+ * slot in one go, so the task's stray step lands in the original
+ * handler instead of racing with table teardown. */
 long sidbg_trace_stop(const struct sidbg_trace_set_req *req)
 {
     void *task = trace_task(req->pid);
@@ -338,12 +366,14 @@ long sidbg_trace_stop(const struct sidbg_trace_set_req *req)
 
     if (req->kind == SIDBG_TRACE_KIND_STEP) {
         t = target_find(g_step_targets, g_step_targets_n, task);
-        if (!t || t->stopping) {
+        if (!t) {
             sidbg_task_put(task);
-            return t ? 0 : -SIDBG_ESRCH;
+            return -SIDBG_ESRCH;
         }
-        kf_user_disable_single_step(t->task);
-        t->stopping = 1;
+        trace_step_disable(t->task);
+        target_drop(g_step_targets, &g_step_targets_n, t, &g_step_need,
+                    trace_step_probe_off);
+        trace_step_cpu_clear();
         sidbg_task_put(task);
         return 0;
     }
@@ -369,10 +399,10 @@ void sidbg_trace_exit(void)
     uint32_t i;
 
     /* Step targets lose their single-step state; a pending stray step on
-     * an unloading module cannot be swallowed and may signal the target
-     * once. Callers stop traces before unloading. */
+     * an unloading module lands in the original handler and may signal
+     * the target once. Callers stop traces before unloading. */
     for (i = 0; i < g_step_targets_n; i++)
-        kf_user_disable_single_step(g_step_targets[i].task);
+        trace_step_disable(g_step_targets[i].task);
     for (i = 0; i < g_step_targets_n; i++)
         sidbg_task_put(g_step_targets[i].task);
     g_step_targets_n = 0;
@@ -384,6 +414,7 @@ void sidbg_trace_exit(void)
     g_sys_need = 0;
     trace_step_probe_off();
     trace_sys_probe_off();
+    trace_step_cpu_clear();
 
     if (g_step_ring)
         kf_vfree(g_step_ring);

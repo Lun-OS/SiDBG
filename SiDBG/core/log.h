@@ -23,3 +23,5 @@ void kpm_log_v(const char *fmt, ...);
 #endif
 
 #endif /* SIDBG_LOG_H */
+
+void kpm_log_direct_line(const char *fmt, ...);
