@@ -57,6 +57,15 @@
 #define SIDBG_IOC_TRAP_SET       SIDBG_IOC(SIDBG_IOC_RW, 'S', 29, 288)
 #define SIDBG_IOC_TRAP_RESUME    SIDBG_IOC(SIDBG_IOC_RW, 'S', 30, 8)
 #define SIDBG_IOC_TRAP_LIST      SIDBG_IOC(SIDBG_IOC_RW, 'S', 31, 16)
+#define SIDBG_IOC_TRACE_SET      SIDBG_IOC(SIDBG_IOC_RW, 'S', 32, 16)
+#define SIDBG_IOC_TRACE_GET      SIDBG_IOC(SIDBG_IOC_RW, 'S', 33, 16)
+#define SIDBG_IOC_TRACE_CLEAR    SIDBG_IOC(SIDBG_IOC_RW, 'S', 34, 8)
+#define SIDBG_IOC_TRACE_STATE    SIDBG_IOC(SIDBG_IOC_RW, 'S', 35, 32)
+#define SIDBG_IOC_TRACE_STOP     SIDBG_IOC(SIDBG_IOC_RW, 'S', 36, 8)
+
+#define SIDBG_TRACE_KIND_STEP    0
+#define SIDBG_TRACE_KIND_SYSCALL 1
+#define SIDBG_TRACE_FLG_EXIT     1
 
 struct sidbg_mem_req {
     uint32_t pid;
@@ -180,6 +189,54 @@ struct sidbg_bp_trap_info {
     uint64_t addr;
     uint64_t pc;
     uint64_t hit_count;
+};
+
+/* TRACE_SET / TRACE_STOP request, 8 bytes. */
+struct sidbg_trace_set_req {
+    uint32_t kind;
+    uint32_t pid;
+};
+
+/* TRACE_CLEAR request, 8 bytes. kind = 0xffffffff clears both rings. */
+struct sidbg_trace_clear_req {
+    uint32_t kind;
+    uint32_t rsvd;
+};
+
+/* TRACE_GET request, 16 bytes. */
+struct sidbg_trace_list_req {
+    uint32_t max;
+    uint32_t kind;
+    uint64_t buf;
+};
+
+/* Step trace ring entry, 288 bytes. */
+struct sidbg_trace_step {
+    uint64_t esr;
+    struct sidbg_bp_regs regs;
+};
+
+/* Syscall trace ring entry, 80 bytes. regs holds x0-x7 at entry; at exit
+ * regs[0] holds the return value. */
+struct sidbg_trace_sys {
+    uint32_t nr;
+    uint32_t pid;
+    uint32_t flags;
+    uint32_t rsvd;
+    int64_t ret;
+    uint64_t regs[8];
+};
+
+/* TRACE_STATE reply, 32 bytes. */
+struct sidbg_trace_state {
+    int32_t  step_support;
+    int32_t  sys_support;
+    uint32_t step_targets;
+    uint32_t sys_targets;
+    uint32_t step_dropped;
+    uint32_t sys_dropped;
+    uint64_t step_count;
+    uint64_t sys_count;
 };
 
 #endif /* SIDBG_UAPI_H */

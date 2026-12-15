@@ -28,6 +28,15 @@ void (*kf_unregister_wide_hw_breakpoint)(struct perf_event **events);
 void (*kf_perf_event_enable)(void *event);
 void (*kf_perf_event_disable)(void *event);
 void *kf_per_cpu_offset;
+void (*kf_step_hook_register)(void *hook);
+void (*kf_step_hook_unregister)(void *hook);
+void (*kf_user_enable_single_step)(void *task);
+void (*kf_user_disable_single_step)(void *task);
+void *kf_do_el0_softstep;
+int (*kf_tracepoint_probe_register)(void *tp, void *cb, void *data);
+int (*kf_tracepoint_probe_unregister)(void *tp, void *cb, void *data);
+void *kf_tp_sys_enter;
+void *kf_tp_sys_exit;
 int (*kf_task_work_add)(void *task, void *work, int urgent);
 void *kf_default_overflow;
 long (*kf_schedule_timeout_interruptible)(long timeout);
@@ -83,6 +92,27 @@ int sidbg_ksyms_init(void)
     kf_perf_event_disable =
         (void *)kallsyms_lookup_name("perf_event_disable");
     kf_per_cpu_offset = (void *)(uintptr_t)kallsyms_lookup_name("__per_cpu_offset");
+    kf_user_enable_single_step =
+        (void *)kallsyms_lookup_name("user_enable_single_step");
+    kf_user_disable_single_step =
+        (void *)kallsyms_lookup_name("user_disable_single_step");
+    kf_tracepoint_probe_register =
+        (void *)kallsyms_lookup_name("tracepoint_probe_register");
+    kf_tracepoint_probe_unregister =
+        (void *)kallsyms_lookup_name("tracepoint_probe_unregister");
+    kf_tp_sys_enter = (void *)kallsyms_lookup_name("__tracepoint_sys_enter");
+    kf_tp_sys_exit = (void *)kallsyms_lookup_name("__tracepoint_sys_exit");
+    kf_do_el0_softstep = (void *)kallsyms_lookup_name("do_el0_softstep");
+    kf_step_hook_register =
+        (void *)kallsyms_lookup_name("register_user_step_hook");
+    if (!kf_step_hook_register)
+        kf_step_hook_register =
+            (void *)kallsyms_lookup_name("register_step_hook");
+    kf_step_hook_unregister =
+        (void *)kallsyms_lookup_name("unregister_user_step_hook");
+    if (!kf_step_hook_unregister)
+        kf_step_hook_unregister =
+            (void *)kallsyms_lookup_name("unregister_step_hook");
     kf_task_work_add = (void *)kallsyms_lookup_name("task_work_add");
     kf_default_overflow =
         (void *)kallsyms_lookup_name("perf_event_output_forward");

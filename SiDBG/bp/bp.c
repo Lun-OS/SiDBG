@@ -12,6 +12,7 @@
 #include "mem/phys/phys.h"
 #include "mem/walk/walk.h"
 #include "bp/attr.h"
+#include "bp/trace.h"
 #include "bp/bp.h"
 #include "bp/halt.h"
 #include <linux/pid.h>
@@ -371,10 +372,11 @@ int sidbg_bp_init(void)
         kpm_err("bp release symbol missing\n");
     }
 
-    kpm_info("bp init probe=%d ring=%u cpus=%u hook=%u\n",
+    rc = sidbg_trace_init();
+    kpm_info("bp init probe=%d ring=%u cpus=%u hook=%d\n",
              g_probe_status, SIDBG_RING_ENTRIES, g_nr_cpus,
              g_release_hooked);
-    return 0;
+    return rc;
 }
 
 /* The report hook is installed only while an event that relies on it is
@@ -405,7 +407,6 @@ static void bpev_pre_hook(hook_fargs2_t *fargs, void *udata)
         bp_record(s, (void *)(uintptr_t)fargs->arg1);
 }
 
-static uint32_t g_ovf_calls;
 
 static int sidbg_out_hook_on(void)
 {
@@ -452,6 +453,7 @@ void sidbg_bp_exit(void)
 {
     int i;
 
+    sidbg_trace_exit();
     sidbg_out_hook_off();
 
     for (i = 0; i < SIDBG_BP_SLOTS; i++)

@@ -8,6 +8,7 @@
 #include "core/uaccess.h"
 #include "bp/bp.h"
 #include "bp/halt.h"
+#include "bp/trace.h"
 
 long sidbg_ioc_bp(unsigned int cmd, unsigned long arg)
 {
@@ -111,6 +112,43 @@ long sidbg_ioc_bp(unsigned int cmd, unsigned long arg)
                                (unsigned long)n * sizeof(out[0])))
             return -SIDBG_EFAULT;
         return n;
+    }
+    case SIDBG_IOC_TRACE_SET: {
+        struct sidbg_trace_set_req req;
+
+        if (sidbg_copy_from_user(&req, (const void __user *)arg, sizeof(req)))
+            return -SIDBG_EFAULT;
+        return sidbg_trace_set(&req);
+    }
+    case SIDBG_IOC_TRACE_STOP: {
+        struct sidbg_trace_set_req req;
+
+        if (sidbg_copy_from_user(&req, (const void __user *)arg, sizeof(req)))
+            return -SIDBG_EFAULT;
+        return sidbg_trace_stop(&req);
+    }
+    case SIDBG_IOC_TRACE_GET: {
+        struct sidbg_trace_list_req req;
+
+        if (sidbg_copy_from_user(&req, (const void __user *)arg, sizeof(req)))
+            return -SIDBG_EFAULT;
+        return sidbg_trace_fetch(&req);
+    }
+    case SIDBG_IOC_TRACE_CLEAR: {
+        struct sidbg_trace_clear_req req;
+
+        if (sidbg_copy_from_user(&req, (const void __user *)arg, sizeof(req)))
+            return -SIDBG_EFAULT;
+        sidbg_trace_clear(&req);
+        return 0;
+    }
+    case SIDBG_IOC_TRACE_STATE: {
+        struct sidbg_trace_state st;
+
+        sidbg_trace_state(&st);
+        if (sidbg_copy_to_user((void __user *)arg, &st, sizeof(st)))
+            return -SIDBG_EFAULT;
+        return 0;
     }
     default:
         return -SIDBG_ENOTTY;
