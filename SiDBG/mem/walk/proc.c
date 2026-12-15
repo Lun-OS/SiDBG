@@ -312,3 +312,10 @@ void sidbg_proc_release(sidbg_proc_t *p)
     p->mm = 0;
     p->pgd = 0;
 }
+
+/* Releases one task reference taken by the caller; no-op without the
+ * __put_task_struct symbol. */
+void sidbg_task_put(void *task)
+{
+    task_put(task);
+}

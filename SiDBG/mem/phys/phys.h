@@ -17,6 +17,7 @@ int sidbg_phys_vmemmap_ok(void);
 
 /* 0 when phys lies outside the linear map. */
 uint64_t sidbg_phys_to_va(uint64_t phys);
+uint64_t sidbg_phys_to_kimg(uint64_t phys);
 void *sidbg_phys_page(uint64_t phys);
 
 int sidbg_phys_is_safe_ram(uint64_t phys);

@@ -478,6 +478,17 @@ uint64_t sidbg_phys_to_va(uint64_t phys)
     return va;
 }
 
+/* KASLR kernels execute kernel symbols at the kimage alias, not the
+ * linear alias; symbol addresses convert through kimage_voffset. */
+uint64_t sidbg_phys_to_kimg(uint64_t phys)
+{
+    static uint64_t voff;
+
+    if (!voff && !sym_u64("kimage_voffset", &voff))
+        return 0;
+    return phys + voff;
+}
+
 void *sidbg_phys_page(uint64_t phys)
 {
     uint64_t delta;

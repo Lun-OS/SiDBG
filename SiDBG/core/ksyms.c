@@ -13,8 +13,26 @@ struct pid;
 #include <linux/vmalloc.h>
 
 #include "core/ksyms.h"
+#include "bp/attr.h"
 #include "core/log.h"
 #include "core/defs/errno.h"
+
+/* Hardware breakpoint and docking primitives, resolved from kallsyms. */
+void *(*kf_register_user_hw_breakpoint)(void *attr, sidbg_overflow_fn handler,
+                                        void *context, void *task);
+void (*kf_unregister_hw_breakpoint)(void *event);
+struct perf_event **(*kf_register_wide_hw_breakpoint)(void *attr,
+                                                      sidbg_overflow_fn handler,
+                                                      void *context);
+void (*kf_unregister_wide_hw_breakpoint)(struct perf_event **events);
+void (*kf_perf_event_enable)(void *event);
+void (*kf_perf_event_disable)(void *event);
+void *kf_per_cpu_offset;
+int (*kf_task_work_add)(void *task, void *work, int urgent);
+void *kf_default_overflow;
+long (*kf_schedule_timeout_interruptible)(long timeout);
+long (*kf_msecs_to_jiffies)(unsigned int m);
+int (*kf_wake_up_process)(void *task);
 
 /* The framework headers declare these pointers; the module owns them. */
 typeof(kf_vmap) kf_vmap;
@@ -52,6 +70,36 @@ int sidbg_ksyms_init(void)
     SIDBG_RESOLVE(put_pid, "put_pid");
     SIDBG_RESOLVE(get_task_mm, "get_task_mm");
     SIDBG_RESOLVE(mmput, "mmput");
+    kf_register_user_hw_breakpoint =
+        (void *)kallsyms_lookup_name("register_user_hw_breakpoint");
+    kf_unregister_hw_breakpoint =
+        (void *)kallsyms_lookup_name("unregister_hw_breakpoint");
+    kf_register_wide_hw_breakpoint =
+        (void *)kallsyms_lookup_name("register_wide_hw_breakpoint");
+    kf_unregister_wide_hw_breakpoint =
+        (void *)kallsyms_lookup_name("unregister_wide_hw_breakpoint");
+    kf_perf_event_enable =
+        (void *)kallsyms_lookup_name("perf_event_enable");
+    kf_perf_event_disable =
+        (void *)kallsyms_lookup_name("perf_event_disable");
+    kf_per_cpu_offset = (void *)(uintptr_t)kallsyms_lookup_name("__per_cpu_offset");
+    kf_task_work_add = (void *)kallsyms_lookup_name("task_work_add");
+    kf_default_overflow =
+        (void *)kallsyms_lookup_name("perf_event_output_forward");
+    kf_schedule_timeout_interruptible =
+        (void *)kallsyms_lookup_name("schedule_timeout_interruptible");
+    kf_msecs_to_jiffies = (void *)kallsyms_lookup_name("__msecs_to_jiffies");
+    if (!kf_msecs_to_jiffies)
+        kf_msecs_to_jiffies = (void *)kallsyms_lookup_name("msecs_to_jiffies");
+    kf_wake_up_process = (void *)kallsyms_lookup_name("wake_up_process");
+
+    kpm_info("ksyms hbp=%d wide=%d enable=%d twa=%d\n",
+            kf_register_user_hw_breakpoint != 0 &&
+            kf_unregister_hw_breakpoint != 0,
+            kf_register_wide_hw_breakpoint != 0 &&
+            kf_unregister_wide_hw_breakpoint != 0,
+            kf_perf_event_enable != 0,
+            kf_task_work_add != 0 && kf_wake_up_process != 0);
 
     kpm_info("ksyms vmap=%d vfree=%d file=%d pid=%d mm=%d\n",
             kf_vmap != 0, kf_vfree != 0,

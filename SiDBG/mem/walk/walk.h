@@ -26,6 +26,7 @@ int sidbg_proc_init(void);
 int sidbg_proc_calibrate(uint64_t known_va);
 int sidbg_proc_acquire(int pid, sidbg_proc_t *out);
 void sidbg_proc_release(sidbg_proc_t *p);
+void sidbg_task_put(void *task);
 int sidbg_pgd_offset(void);
 
 #endif /* SIDBG_WALK_H */

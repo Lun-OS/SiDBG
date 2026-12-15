@@ -11,6 +11,7 @@
 #include "core/defs/state.h"
 #include "mem/dma/dma.h"
 #include "mem/text/text.h"
+#include "bp/bp.h"
 #include "reboot/reboot.h"
 
 static long sidbg_init(const char *args, const char *event, void *reserved)
@@ -48,6 +49,10 @@ static long sidbg_init(const char *args, const char *event, void *reserved)
     else
         sidbg_state_set(SIDBG_STATE_MEM_DMA_OK);
 
+    ret = sidbg_bp_init();
+    if (ret < 0)
+        kpm_err("bp init failed: %ld\n", ret);
+
     sidbg_state_set(SIDBG_STATE_CHANNEL_ON);
     kpm_info("channel up\n");
     return 0;
@@ -74,6 +79,7 @@ static long sidbg_exit(void *reserved)
     (void)reserved;
     sidbg_state_clear(SIDBG_STATE_CHANNEL_ON);
     sidbg_state_clear(SIDBG_STATE_MEM_DMA_OK);
+    sidbg_bp_exit();
     sidbg_text_exit();
     sidbg_reboot_exit();
     sidbg_channel_off();

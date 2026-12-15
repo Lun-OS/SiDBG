@@ -45,6 +45,19 @@
 #define SIDBG_IOC_TEXT_WRITE_BB  SIDBG_IOC(SIDBG_IOC_RW, 'S', 19, 24)
 #define SIDBG_IOC_TEXT_RESTORE   SIDBG_IOC(SIDBG_IOC_RW, 'S', 20, 24)
 
+/* Hardware breakpoints. */
+#define SIDBG_IOC_BP_SET         SIDBG_IOC(SIDBG_IOC_RW, 'S', 21, 32)
+#define SIDBG_IOC_BP_CLEAR       SIDBG_IOC(SIDBG_IOC_RW, 'S', 22, 8)
+#define SIDBG_IOC_BP_LIST        SIDBG_IOC(SIDBG_IOC_RW, 'S', 23, 16)
+#define SIDBG_IOC_BP_INFO        SIDBG_IOC(SIDBG_IOC_RW, 'S', 24, 32)
+#define SIDBG_IOC_BP_LOG_FETCH   SIDBG_IOC(SIDBG_IOC_RW, 'S', 25, 16)
+#define SIDBG_IOC_BP_LOG_CLEAR   SIDBG_IOC(SIDBG_IOC_RW, 'S', 26, 0)
+#define SIDBG_IOC_BP_REGMOD_SET  SIDBG_IOC(SIDBG_IOC_RW, 'S', 27, 296)
+#define SIDBG_IOC_TRAP_GET       SIDBG_IOC(SIDBG_IOC_RW, 'S', 28, 8)
+#define SIDBG_IOC_TRAP_SET       SIDBG_IOC(SIDBG_IOC_RW, 'S', 29, 288)
+#define SIDBG_IOC_TRAP_RESUME    SIDBG_IOC(SIDBG_IOC_RW, 'S', 30, 8)
+#define SIDBG_IOC_TRAP_LIST      SIDBG_IOC(SIDBG_IOC_RW, 'S', 31, 16)
+
 struct sidbg_mem_req {
     uint32_t pid;
     uint32_t len;
@@ -61,5 +74,112 @@ struct sidbg_phys_req {
 
 #define SIDBG_O_RDONLY   0
 #define SIDBG_O_CLOEXEC  0x80000
+
+/* Hardware breakpoint kinds, modes and types. */
+#define SIDBG_BP_KIND_USER    0
+#define SIDBG_BP_KIND_KERNEL  1
+#define SIDBG_BP_MODE_OBSERVE 0
+#define SIDBG_BP_MODE_HALT    1
+#define SIDBG_BP_TYPE_X       0
+#define SIDBG_BP_TYPE_W       1
+#define SIDBG_BP_TYPE_RW      2
+
+/* BP_SET request, 32 bytes. */
+struct sidbg_bp_req {
+    uint32_t kind;
+    uint32_t mode;
+    uint32_t type;
+    uint32_t pid;
+    uint64_t addr;
+    uint64_t len;
+    uint32_t timeout_ms;
+    uint32_t rsvd;
+};
+
+/* OBSERVE ring entry, 312 bytes. */
+struct sidbg_bp_log {
+    uint64_t ts;
+    uint64_t addr;
+    uint32_t pid;
+    uint32_t slot;
+    uint32_t type;
+    uint32_t hit_count;
+    uint64_t rsvd;
+    uint64_t regs[31];
+    uint64_t sp;
+    uint64_t pc;
+    uint64_t pstate;
+};
+
+/* Register snapshot, 272 bytes (regs[31] / sp / pc / pstate). */
+struct sidbg_bp_regs {
+    uint64_t regs[31];
+    uint64_t sp;
+    uint64_t pc;
+    uint64_t pstate;
+};
+
+/* BP_REGMOD_SET request, 296 bytes. */
+struct sidbg_bp_regmod_req {
+    uint32_t idx;
+    uint32_t rsvd;
+    uint64_t mask;
+    uint64_t regs[34];
+};
+
+/* BP_CLEAR / TRAP_GET / TRAP_RESUME request, 8 bytes. */
+struct sidbg_bp_idx_req {
+    uint32_t idx;
+    uint32_t flags;       /* TRAP_RESUME bit0 = EXEC_INST */
+};
+
+/* BP_LIST / BP_LOG_FETCH / TRAP_LIST request, 16 bytes. */
+struct sidbg_bp_list_req {
+    uint32_t max;
+    uint32_t rsvd;
+    uint64_t buf;
+};
+
+/* BP_INFO reply, 32 bytes. */
+struct sidbg_bp_info {
+    int32_t  probe_status;
+    uint32_t active;
+    uint32_t ring_dropped;
+    uint32_t traps_active;
+    uint32_t rsvd;
+    uint64_t buf_ptr;
+};
+
+/* BP_LIST slot summary, 48 bytes. */
+struct sidbg_bp_slot {
+    uint32_t idx;
+    uint32_t kind;
+    uint32_t mode;
+    uint32_t type;
+    uint32_t pid;
+    uint32_t alive;       /* 1 while the event pointer is valid */
+    uint64_t addr;
+    uint64_t len;
+    uint64_t hit_count;
+};
+
+/* TRAP_SET request, 288 bytes. */
+struct sidbg_bp_trap_set_req {
+    uint32_t idx;
+    uint32_t rsvd;
+    uint64_t mask;
+    struct sidbg_bp_regs regs;
+};
+
+/* TRAP_LIST slot summary, 40 bytes. */
+struct sidbg_bp_trap_info {
+    uint32_t trap_id;
+    uint32_t state;
+    int32_t  bp_slot;
+    uint32_t pid;
+    uint64_t addr;
+    uint64_t pc;
+    uint64_t hit_count;
+};
 
 #endif /* SIDBG_UAPI_H */

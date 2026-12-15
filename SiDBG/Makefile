@@ -38,6 +38,7 @@ SRCS = SiDBG_main.c \
        ioctl/dispatch.c \
        ioctl/status.c \
        ioctl/mem.c \
+       ioctl/bp.c \
        mem/walk/va_params.c \
        mem/walk/walk.c \
        mem/walk/proc.c \
@@ -48,6 +49,8 @@ SRCS = SiDBG_main.c \
        mem/dma/map.c \
        mem/dma/wb.c \
        mem/text/text.c \
+       bp/bp.c \
+       bp/halt.c \
        reboot/reboot.c
 OBJS = $(SRCS:.c=.o)
 
