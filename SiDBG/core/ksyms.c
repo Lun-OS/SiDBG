@@ -37,6 +37,7 @@ int (*kf_tracepoint_probe_register)(void *tp, void *cb, void *data);
 int (*kf_tracepoint_probe_unregister)(void *tp, void *cb, void *data);
 void *kf_tp_sys_enter;
 void *kf_tp_sys_exit;
+void *kf_tp_sched_exit;
 int (*kf_task_work_add)(void *task, void *work, int urgent);
 void *kf_default_overflow;
 long (*kf_schedule_timeout_interruptible)(long timeout);
