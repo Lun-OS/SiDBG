@@ -355,20 +355,6 @@ void sidbg_trace_state(struct sidbg_trace_state *out)
     out->diag_pstate = g_diag_pstate;
     /* Live HWSS slot value: our handler means the takeover still holds. */
     out->diag_rsvd = g_fault_info_slot();
-    /* Poll MDSCR.SS on this (pinned) CPU; 1 seen once proves the
-     * ret-to-user enable path runs for the target. */
-    {
-        uint64_t seen = 0;
-        uint32_t n;
-
-        for (n = 0; n < 400000u && !seen; n++) {
-            uint64_t v;
-
-            asm volatile("mrs %0, mdscr_el1" : "=r"(v));
-            seen = v & 1;
-        }
-        g_diag_pstate = seen;
-    }
     kpm_dbg("diag: soft_calls=%u mode=%u\n", g_soft_calls, g_probe_mode);
 }
 

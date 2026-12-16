@@ -9,8 +9,6 @@
 #define SIDBG_TRACE_TARGETS      16
 
 #define DBG_SPSR_SS              (1u << 21)
-#define DBG_HOOK_HANDLED         0
-#define DBG_HOOK_ERROR           1
 
 /* One traced task. The task reference is held from TRACE_SET until the
  * target stops or dies, so a recycled pid never matches a new task. */
@@ -45,7 +43,6 @@ extern uint64_t g_fault_info_slot(void);
 extern uint64_t g_user_en_addr;
 extern uint64_t g_user_dis_addr;
 void trace_step_push(const struct sidbg_trace_step *e);
-uint32_t trace_step_pids(uint32_t *out, uint32_t max);
 
 /* syscall.c: same lifecycle for the sys_enter/sys_exit tracepoints. */
 struct trace_target *trace_sys_find(void *task);

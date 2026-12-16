@@ -116,7 +116,7 @@ static int verify_sps(uint64_t phys, uint32_t *out)
         if (got != expect)
             continue;
         *out = cands[i];
-        kpm_info("vmemmap verified sps=%u\n", cands[i]);
+        kpm_dbg("vmemmap verified sps=%u\n", cands[i]);
         return 0;
     }
 

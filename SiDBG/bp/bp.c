@@ -143,7 +143,7 @@ static void release_hook(hook_fargs1_t *fargs, void *udata)
 
     if (!s)
         return;
-    kpm_warn("bp event released slot=%u\n", (unsigned)(s - g_slots));
+    kpm_dbg("bp event released slot=%u\n", (unsigned)(s - g_slots));
     s->state = SLOT_DEAD;
     s->event = 0;
     s->cpu_events = 0;
@@ -375,7 +375,7 @@ static int probe(void)
     kf_perf_event_enable(evt);
     kf_unregister_hw_breakpoint(evt);
     sidbg_task_put(task);
-    kpm_info("bp probe ok\n");
+    kpm_dbg("bp probe ok\n");
     return 0;
 }
 
@@ -413,7 +413,8 @@ int sidbg_bp_init(void)
             g_nr_cpus = 8;
         if (g_nr_cpus > SIDBG_MAX_CPUS)
             g_nr_cpus = SIDBG_MAX_CPUS;
-        kpm_info("bp cpus=%u src=%u\n", g_nr_cpus, src);
+        kpm_dbg("bp cpus=%u src=%u\n", g_nr_cpus, src);
+        (void)src;
     }
 
     release = (long (*)(void *))kallsyms_lookup_name("perf_event_release_kernel");
@@ -428,7 +429,7 @@ int sidbg_bp_init(void)
     }
 
     rc = sidbg_trace_init();
-    kpm_info("bp init probe=%d ring=%u cpus=%u hook=%d\n",
+    kpm_dbg("bp init probe=%d ring=%u cpus=%u hook=%d\n",
              g_probe_status, SIDBG_RING_ENTRIES, g_nr_cpus,
              g_release_hooked);
     return rc;
@@ -439,6 +440,7 @@ int sidbg_bp_init(void)
 
 static void wp_pre_hook(hook_fargs2_t *fargs, void *udata)
 {
+    (void)fargs;
     (void)udata;
     g_wp_calls++;
     if (g_wp_calls <= 8 || (g_wp_calls & 0x3ff) == 0)
@@ -501,7 +503,7 @@ static void sidbg_out_hook_off(void)
         g_wp_hooked = 0;
     }
     g_out_hooked = 0;
-    kpm_info("bp cb total=%u wp=%u\n", g_cb_calls, g_wp_calls);
+    kpm_dbg("bp cb total=%u wp=%u\n", g_cb_calls, g_wp_calls);
 }
 
 void sidbg_bp_exit(void)
@@ -657,7 +659,7 @@ long sidbg_bp_set(const struct sidbg_bp_req *req)
     s->pid = req->pid;
     s->len = (req->type == SIDBG_BP_TYPE_X) ? 4 : (uint32_t)req->len;
     g_active++;
-    kpm_info("bp set slot=%u kind=%u mode=%u type=%u pid=%u addr=%llx len=%u\n",
+    kpm_dbg("bp set slot=%u kind=%u mode=%u type=%u pid=%u addr=%llx len=%u\n",
              (unsigned)(s - g_slots), req->kind, req->mode, req->type,
              req->pid, (unsigned long long)s->addr, s->len);
     return (long)(s - g_slots);

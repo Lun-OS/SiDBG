@@ -24,5 +24,3 @@ uint64_t kpm_now_ns(void);
 #endif
 
 #endif /* SIDBG_LOG_H */
-
-void kpm_log_direct_line(const char *fmt, ...);

@@ -157,18 +157,8 @@ void sidbg_phys_guard_init(void)
                 (unsigned long long)sidbg_phys_memstart());
         return;
     }
-    kpm_info("ram [%llx, %llx) rc=%d\n", (unsigned long long)g_lo,
+    kpm_dbg("ram [%llx, %llx) rc=%d\n", (unsigned long long)g_lo,
             (unsigned long long)g_hi, g_parse_rc);
-}
-
-uint64_t sidbg_phys_ram_start(void)
-{
-    return g_lo;
-}
-
-uint64_t sidbg_phys_ram_end(void)
-{
-    return g_hi;
 }
 
 int sidbg_phys_is_safe_ram(uint64_t phys)

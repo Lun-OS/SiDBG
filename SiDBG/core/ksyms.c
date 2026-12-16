@@ -28,10 +28,6 @@ void (*kf_unregister_wide_hw_breakpoint)(struct perf_event **events);
 void (*kf_perf_event_enable)(void *event);
 void (*kf_perf_event_disable)(void *event);
 void *kf_per_cpu_offset;
-void (*kf_step_hook_register)(void *hook);
-void (*kf_step_hook_unregister)(void *hook);
-void (*kf_user_enable_single_step)(void *task);
-void (*kf_user_disable_single_step)(void *task);
 void *kf_do_el0_softstep;
 int (*kf_tracepoint_probe_register)(void *tp, void *cb, void *data);
 int (*kf_tracepoint_probe_unregister)(void *tp, void *cb, void *data);
@@ -115,7 +111,7 @@ int sidbg_ksyms_init(void)
     kf_task_pid_nr_ns =
         (void *)kallsyms_lookup_name("__task_pid_nr_ns");
 
-    kpm_info("ksyms hbp=%d wide=%d enable=%d twa=%d\n",
+    kpm_dbg("ksyms hbp=%d wide=%d enable=%d twa=%d\n",
             kf_register_user_hw_breakpoint != 0 &&
             kf_unregister_hw_breakpoint != 0,
             kf_register_wide_hw_breakpoint != 0 &&
@@ -123,7 +119,7 @@ int sidbg_ksyms_init(void)
             kf_perf_event_enable != 0,
             kf_task_work_add != 0 && kf_wake_up_process != 0);
 
-    kpm_info("ksyms vmap=%d vfree=%d file=%d pid=%d mm=%d\n",
+    kpm_dbg("ksyms vmap=%d vfree=%d file=%d pid=%d mm=%d\n",
             kf_vmap != 0, kf_vfree != 0,
             kf_filp_open != 0 && kf_kernel_read != 0,
             kf_find_get_pid != 0 && kf_get_pid_task != 0 && kf_put_pid != 0,

@@ -16,7 +16,6 @@
 #define SIDBG_MEM_MAX_LEN 32768
 
 int sidbg_mem_init(void);
-int sidbg_mem_ready(void);
 
 long sidbg_mem_rw(int pid, uint64_t addr, void __user *ubuf, int len,
                   int is_write, int path);

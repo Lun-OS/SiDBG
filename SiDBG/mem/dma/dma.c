@@ -32,13 +32,8 @@ int sidbg_mem_init(void)
 
     (void)sidbg_proc_init();
     g_ready = 1;
-    kpm_info("mem paths dma=%d nc=%d wb=1\n", g_dma_ok, g_nc_ok);
+    kpm_dbg("mem paths dma=%d nc=%d wb=1\n", g_dma_ok, g_nc_ok);
     return 0;
-}
-
-int sidbg_mem_ready(void)
-{
-    return g_ready;
 }
 
 static int access_phys(uint64_t phys, void *buf, int len, int is_write, int path)

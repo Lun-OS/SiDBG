@@ -193,7 +193,7 @@ static int probe_usage_offset(void)
         for (i = 0; i < refs; i++)
             task_put(task);
         put_pid((struct pid *)pid);
-        kpm_info("usage offset %d\n", g_usage_off);
+        kpm_dbg("usage offset %d\n", g_usage_off);
         return 0;
     }
 
@@ -242,7 +242,7 @@ int sidbg_proc_calibrate(uint64_t known_va)
         g_pgd_off = off;
         if (sidbg_walk(cand, known_va, &phys) == 0) {
             mmput((struct mm_struct *)mm);
-            kpm_info("mm->pgd offset %d\n", off);
+            kpm_dbg("mm->pgd offset %d\n", off);
             return 0;
         }
         g_pgd_off = 0;

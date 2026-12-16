@@ -156,7 +156,7 @@ int sidbg_trap_init(void)
         g_traps[i].state = SIDBG_TRAP_ST_FREE;
     g_ok = (kf_task_work_add && kf_schedule_timeout_interruptible &&
             kf_msecs_to_jiffies && kf_wake_up_process) ? 1 : 0;
-    kpm_info("trap dock %s\n", g_ok ? "available" : "unavailable");
+    kpm_dbg("trap dock %s\n", g_ok ? "available" : "unavailable");
     return 0;
 }
 

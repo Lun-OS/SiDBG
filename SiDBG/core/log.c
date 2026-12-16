@@ -68,18 +68,6 @@ static int log_allow(void)
     return 1;
 }
 
-/* Ungated line, for diagnostics only: bypasses the shared rate limit. */
-void kpm_log_direct_line(const char *fmt, ...)
-{
-    va_list ap;
-
-    if (!g_vprintk)
-        return;
-    va_start(ap, fmt);
-    g_vprintk(fmt, ap);
-    va_end(ap);
-}
-
 void kpm_log_v(const char *fmt, ...)
 {
     va_list ap;

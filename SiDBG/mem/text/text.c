@@ -96,7 +96,7 @@ static int guard_ready(void)
     }
     g_stext_pa = stext - voff;
     g_etext_pa = etext - voff;
-    kpm_info("text range [%llx, %llx)\n",
+    kpm_dbg("text range [%llx, %llx)\n",
              (unsigned long long)g_stext_pa, (unsigned long long)g_etext_pa);
     g_ready = 1;
     return 0;
@@ -586,7 +586,8 @@ long sidbg_text_restore(uint64_t phys)
     flush_icache_all();
     kf_vfree(rec->shadow_va);
     rec->shadow_va = 0;
-    kpm_info("bb restored phys=%llx\n", (unsigned long long)page_base);
+    kpm_dbg("bb restored phys=%llx\n", (unsigned long long)page_base);
+    (void)page_base;
     return 0;
 }
 

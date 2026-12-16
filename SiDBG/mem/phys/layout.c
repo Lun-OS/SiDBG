@@ -408,19 +408,18 @@ int sidbg_phys_init(void)
     }
 #endif
 
-    kpm_info("layout kver=%d.%d src=%d vfy=%d po=%llx va=%d page=%u upper=%d kpa=%llx ms=%llx vmemmap=%llx struct_page=%u flags=%llx lpa2=%d\n",
+    kpm_dbg("layout kver=%d.%d src=%d vfy=%d po=%llx va=%d page=%u upper=%d kpa=%llx ms=%llx vmemmap=%llx struct_page=%u flags=%llx lpa2=%d\n",
             g_major, g_minor, g_po_src, vfy, (unsigned long long)g_page_offset, va_bits,
             (unsigned)g_page_shift, g_upper_half, (unsigned long long)kernel_pa,
             (unsigned long long)g_memstart, (unsigned long long)g_vmemmap,
             (unsigned)g_sps_size, (unsigned long long)first, g_lpa2);
+    (void)vfy;
+    (void)va_bits;
+    (void)kernel_pa;
+    (void)first;
 
     sidbg_phys_guard_init();
     return 0;
-}
-
-uint64_t sidbg_phys_page_offset(void)
-{
-    return g_page_offset;
 }
 
 uint32_t sidbg_phys_sps(void)
@@ -508,11 +507,6 @@ void *sidbg_phys_page(uint64_t phys)
 int sidbg_phys_mair_index(uint8_t attr)
 {
     return mair_index(g_mair, attr);
-}
-
-int sidbg_phys_lpa2(void)
-{
-    return g_lpa2;
 }
 
 uint64_t sidbg_phys_prot(uint8_t attr)
