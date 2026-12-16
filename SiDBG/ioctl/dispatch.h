@@ -6,5 +6,6 @@ long sidbg_ioctl_dispatch(unsigned int cmd, unsigned long arg);
 
 long sidbg_ioc_status(unsigned long arg);
 long sidbg_ioc_mem(unsigned int cmd, unsigned long arg);
+long sidbg_ioc_pte(unsigned long arg);
 
 #endif /* SIDBG_IOCTL_DISPATCH_H */

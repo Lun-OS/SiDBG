@@ -8,52 +8,56 @@
 
 #define SIDBG_PTE_ADDR_MASK   0x0000FFFFFFFFFFFFULL
 #define SIDBG_INDEX_MASK      0x1ffULL
+#define SIDBG_TTBR_BADDR      0x0000FFFFFFFFFFFEULL
 
 static int read_u64(uint64_t va, uint64_t *out)
 {
     return sidbg_copy_from_kn(out, (const void *)va, 8) ? -1 : 0;
 }
 
-int sidbg_walk(uint64_t pgd_va, uint64_t vaddr, uint64_t *out_phys)
+static int walk_leaf(uint64_t pgd_va, uint64_t vaddr, int va_bits, uint32_t ps,
+                     uint64_t *entry, uint32_t *bits, uint32_t *level)
 {
-    uint32_t ps = sidbg_user_page_shift();
-    int va_bits = sidbg_user_va_bits();
     uint64_t table = pgd_va;
-    uint64_t entry;
+    uint64_t e;
     int shift;
 
-    if (!pgd_va || !out_phys || !ps)
+    if (!pgd_va || !entry || !bits || !level || !ps)
         return -1;
     if (va_bits != 39 && va_bits != 48 && va_bits != 52)
         return -1;
 
-    /* 39-bit user VA starts at the PUD level. */
+    /* 39-bit VA starts at the PUD level. */
     shift = (va_bits >= 48) ? (int)(ps + 27) : (int)(ps + 18);
+    *entry = 0;
+    *bits = ps;
+    *level = 0;
 
     for (;;) {
         uint64_t idx = (vaddr >> shift) & SIDBG_INDEX_MASK;
 
-        if (read_u64(table + idx * 8, &entry) < 0)
+        if (read_u64(table + idx * 8, &e) < 0)
             return -1;
-        if (!(entry & 1))
-            return -1;
-
-        if ((entry & 3) == 1) {
-            uint64_t mask = ~((1ULL << shift) - 1);
-
-            *out_phys = (entry & SIDBG_PTE_ADDR_MASK & mask) | (vaddr & ~mask);
+        if (!(e & 1)) {
+            *entry = e;
+            *bits = (uint32_t)shift;
+            *level = 0;
             return 0;
         }
-
         if (shift == (int)ps) {
-            uint64_t off = vaddr & ((1ULL << ps) - 1);
-
-            *out_phys = (entry & SIDBG_PTE_ADDR_MASK & ~((1ULL << ps) - 1)) | off;
+            *entry = e;
+            *bits = ps;
+            *level = 2;
             return 0;
         }
-
+        if ((e & 3) == 1) {
+            *entry = e;
+            *bits = (uint32_t)shift;
+            *level = 1;
+            return 0;
+        }
         {
-            uint64_t next = entry & SIDBG_PTE_ADDR_MASK & ~0xfffULL;
+            uint64_t next = e & SIDBG_PTE_ADDR_MASK & ~0xfffULL;
 
             table = sidbg_phys_to_va(next);
             if (!table)
@@ -61,4 +65,62 @@ int sidbg_walk(uint64_t pgd_va, uint64_t vaddr, uint64_t *out_phys)
         }
         shift -= 9;
     }
+}
+
+static int walk_to_phys(uint64_t pgd_va, uint64_t vaddr, int va_bits, uint32_t ps,
+                        uint64_t *out_phys)
+{
+    uint64_t e;
+    uint32_t bits;
+    uint32_t level;
+
+    if (!out_phys)
+        return -1;
+    if (walk_leaf(pgd_va, vaddr, va_bits, ps, &e, &bits, &level) < 0)
+        return -1;
+    if (!level)
+        return -1;
+    *out_phys = (e & SIDBG_PTE_ADDR_MASK & ~((1ULL << bits) - 1)) |
+                (vaddr & ((1ULL << bits) - 1));
+    return 0;
+}
+
+int sidbg_walk(uint64_t pgd_va, uint64_t vaddr, uint64_t *out_phys)
+{
+    return walk_to_phys(pgd_va, vaddr, sidbg_user_va_bits(),
+                        sidbg_user_page_shift(), out_phys);
+}
+
+int sidbg_walk_kernel(uint64_t vaddr, uint64_t *out_phys)
+{
+    uint64_t ttbr1;
+    uint64_t root;
+
+    asm volatile("mrs %0, ttbr1_el1" : "=r"(ttbr1));
+    root = sidbg_phys_to_va(ttbr1 & SIDBG_TTBR_BADDR);
+    if (!root)
+        return -1;
+    return walk_to_phys(root, vaddr, sidbg_kernel_va_bits(),
+                        sidbg_kernel_page_shift(), out_phys);
+}
+
+int sidbg_walk_entry(uint64_t pgd_va, uint64_t vaddr, uint64_t *entry,
+                     uint32_t *bits, uint32_t *level)
+{
+    return walk_leaf(pgd_va, vaddr, sidbg_user_va_bits(),
+                     sidbg_user_page_shift(), entry, bits, level);
+}
+
+int sidbg_walk_entry_kernel(uint64_t vaddr, uint64_t *entry,
+                            uint32_t *bits, uint32_t *level)
+{
+    uint64_t ttbr1;
+    uint64_t root;
+
+    asm volatile("mrs %0, ttbr1_el1" : "=r"(ttbr1));
+    root = sidbg_phys_to_va(ttbr1 & SIDBG_TTBR_BADDR);
+    if (!root)
+        return -1;
+    return walk_leaf(root, vaddr, sidbg_kernel_va_bits(),
+                     sidbg_kernel_page_shift(), entry, bits, level);
 }

@@ -51,6 +51,10 @@ SRCS = SiDBG_main.c \
        mem/text/text.c \
        bp/bp.c \
        bp/halt.c \
+       bp/trace.c \
+       bp/step.c \
+       bp/syscall.c \
+       bp/kfunc.c \
        reboot/reboot.c
 OBJS = $(SRCS:.c=.o)
 

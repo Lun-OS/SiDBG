@@ -17,10 +17,17 @@ extern void (*kf_unregister_wide_hw_breakpoint)(struct perf_event **events);
 extern void (*kf_perf_event_enable)(void *event);
 extern void (*kf_perf_event_disable)(void *event);
 extern void *kf_per_cpu_offset;
+extern void *kf_do_el0_softstep;
+extern int (*kf_tracepoint_probe_register)(void *tp, void *cb, void *data);
+extern int (*kf_tracepoint_probe_unregister)(void *tp, void *cb, void *data);
+extern void *kf_tp_sys_enter;
+extern void *kf_tp_sys_exit;
+extern void *kf_tp_sched_exit;
 extern void *kf_default_overflow;
 extern int (*kf_task_work_add)(void *task, void *work, int urgent);
 extern long (*kf_schedule_timeout_interruptible)(long timeout);
 extern long (*kf_msecs_to_jiffies)(unsigned int m);
 extern int (*kf_wake_up_process)(void *task);
+extern int (*kf_task_pid_nr_ns)(void *task, int type, void *ns);
 
 #endif /* SIDBG_KSYMS_H */

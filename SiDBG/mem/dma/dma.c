@@ -184,3 +184,68 @@ long sidbg_mem_phys_rw(uint64_t phys, void __user *ubuf, int len,
     vfree(kbuf);
     return total;
 }
+
+static long kva_run(uint64_t addr, void *kbuf, int len, int is_write, int path)
+{
+    uint32_t ps = sidbg_kernel_page_shift();
+    uint64_t step = 1ULL << ps;
+    long total = 0;
+    uint64_t off = 0;
+
+    while (off < (uint64_t)len) {
+        uint64_t cur = addr + off;
+        uint64_t base = cur & ~(step - 1);
+        uint64_t boundary = base + step;
+        uint64_t left = (uint64_t)len - off;
+        int chunk = (int)((boundary - cur) < left ? (boundary - cur) : left);
+        uint64_t phys = 0;
+        int got;
+
+        if (sidbg_walk_kernel(cur, &phys) < 0) {
+            if (!total)
+                total = -SIDBG_EFAULT;
+            break;
+        }
+        got = access_phys(phys, (uint8_t *)kbuf + off, chunk, is_write, path);
+        if (got < 0) {
+            if (!total)
+                total = (got == -2) ? -SIDBG_ENODEV : -SIDBG_EFAULT;
+            break;
+        }
+        total += got;
+        off += (uint64_t)got;
+        if (got < chunk)
+            break;
+    }
+
+    return total;
+}
+
+long sidbg_mem_kva_rw(uint64_t addr, void __user *ubuf, int len,
+                      int is_write, int path)
+{
+    void *kbuf;
+    long total;
+
+    if (!g_ready)
+        return -SIDBG_ENODEV;
+    if (len <= 0 || len > SIDBG_MEM_MAX_LEN || !ubuf)
+        return -SIDBG_EINVAL;
+
+    kbuf = vmalloc((unsigned long)len);
+    if (!kbuf)
+        return -SIDBG_ENOMEM;
+
+    if (is_write && sidbg_copy_from_user(kbuf, ubuf, (unsigned long)len)) {
+        vfree(kbuf);
+        return -SIDBG_EFAULT;
+    }
+
+    total = kva_run(addr, kbuf, len, is_write, path);
+
+    if (!is_write && total > 0 && sidbg_copy_to_user(ubuf, kbuf, (unsigned long)total))
+        total = -SIDBG_EFAULT;
+
+    vfree(kbuf);
+    return total;
+}

@@ -45,6 +45,39 @@
 #define SIDBG_IOC_TEXT_WRITE_BB  SIDBG_IOC(SIDBG_IOC_RW, 'S', 19, 24)
 #define SIDBG_IOC_TEXT_RESTORE   SIDBG_IOC(SIDBG_IOC_RW, 'S', 20, 24)
 
+/* arg is struct sidbg_mem_req; the reply is written to req.buf. */
+#define SIDBG_IOC_PTE_READ       SIDBG_IOC(SIDBG_IOC_RW, 'S', 37, 16)
+
+/* Kernel function trace. */
+#define SIDBG_IOC_KFUNC_ADD      SIDBG_IOC(SIDBG_IOC_RW, 'S', 38, 16)
+#define SIDBG_IOC_KFUNC_DEL      SIDBG_IOC(SIDBG_IOC_RW, 'S', 39, 8)
+
+/* KFUNC_ADD request, 16 bytes; ret is the slot id. pid 0 traces all
+ * tasks, argno is the register argument count (0..6). */
+struct sidbg_kfunc_req {
+    uint64_t addr;
+    uint32_t argno;
+    uint32_t pid;
+};
+
+/* KFUNC_DEL request, 8 bytes. */
+struct sidbg_kfunc_idx {
+    uint32_t id;
+    uint32_t rsvd;
+};
+
+/* KFUNC event, 88 bytes. flags bit0 = exit, bit1 = enter. */
+struct sidbg_trace_kfunc {
+    uint64_t ts;
+    uint64_t func;
+    uint64_t ret;
+    uint64_t args[6];
+    uint32_t id;
+    uint32_t tgid;
+    uint32_t tid;
+    uint32_t flags;
+};
+
 /* Hardware breakpoints. */
 #define SIDBG_IOC_BP_SET         SIDBG_IOC(SIDBG_IOC_RW, 'S', 21, 32)
 #define SIDBG_IOC_BP_CLEAR       SIDBG_IOC(SIDBG_IOC_RW, 'S', 22, 8)
@@ -57,9 +90,19 @@
 #define SIDBG_IOC_TRAP_SET       SIDBG_IOC(SIDBG_IOC_RW, 'S', 29, 288)
 #define SIDBG_IOC_TRAP_RESUME    SIDBG_IOC(SIDBG_IOC_RW, 'S', 30, 8)
 #define SIDBG_IOC_TRAP_LIST      SIDBG_IOC(SIDBG_IOC_RW, 'S', 31, 16)
+#define SIDBG_IOC_TRACE_SET      SIDBG_IOC(SIDBG_IOC_RW, 'S', 32, 8)
+#define SIDBG_IOC_TRACE_GET      SIDBG_IOC(SIDBG_IOC_RW, 'S', 33, 16)
+#define SIDBG_IOC_TRACE_CLEAR    SIDBG_IOC(SIDBG_IOC_RW, 'S', 34, 8)
+#define SIDBG_IOC_TRACE_STATE    SIDBG_IOC(SIDBG_IOC_RW, 'S', 35, 64)
+#define SIDBG_IOC_TRACE_STOP     SIDBG_IOC(SIDBG_IOC_RW, 'S', 36, 8)
+
+#define SIDBG_TRACE_KIND_STEP    0
+#define SIDBG_TRACE_KIND_SYSCALL 1
+#define SIDBG_TRACE_KIND_KFUNC   2
+#define SIDBG_TRACE_FLG_EXIT     1
 
 struct sidbg_mem_req {
-    uint32_t pid;
+    uint32_t pid;         /* >0: process address space; 0: kernel VA */
     uint32_t len;
     uint64_t addr;
     uint64_t buf;
@@ -70,6 +113,13 @@ struct sidbg_phys_req {
     uint32_t rsvd;
     uint64_t phys;
     uint64_t buf;
+};
+
+/* PTE_READ reply, 16 bytes. */
+struct sidbg_pte_reply {
+    uint64_t entry;   /* raw leaf descriptor */
+    uint32_t bits;    /* page size exponent: 12/14/16/21/30 */
+    uint32_t level;   /* 0 not mapped, 1 block, 2 leaf */
 };
 
 #define SIDBG_O_RDONLY   0
@@ -180,6 +230,61 @@ struct sidbg_bp_trap_info {
     uint64_t addr;
     uint64_t pc;
     uint64_t hit_count;
+};
+
+/* TRACE_SET / TRACE_STOP request, 8 bytes: kind and pid. Step mode
+ * resolves its kernel symbols inside the module. */
+struct sidbg_trace_set_req {
+    uint32_t kind;
+    uint32_t pid;
+};
+
+/* TRACE_CLEAR request, 8 bytes. kind = 0xffffffff clears both rings. */
+struct sidbg_trace_clear_req {
+    uint32_t kind;
+    uint32_t rsvd;
+};
+
+/* TRACE_GET request, 16 bytes. */
+struct sidbg_trace_list_req {
+    uint32_t max;
+    uint32_t kind;
+    uint64_t buf;
+};
+
+/* Step trace ring entry, 288 bytes. */
+struct sidbg_trace_step {
+    uint64_t esr;
+    struct sidbg_bp_regs regs;
+};
+
+/* Syscall trace ring entry, 80 bytes. regs holds x0-x7 at entry; at exit
+ * regs[0] holds the return value. */
+struct sidbg_trace_sys {
+    uint32_t nr;
+    uint32_t pid;
+    uint32_t flags;
+    uint32_t rsvd;
+    int64_t ret;
+    uint64_t regs[8];
+};
+
+/* TRACE_STATE reply, 64 bytes. The diag fields carry one live sample
+ * captured at trace enable: thread flags, the task stack pointer, and
+ * two candidates of the saved pstate from the kernel stack top. */
+struct sidbg_trace_state {
+    int32_t  step_support;
+    int32_t  sys_support;
+    uint32_t step_targets;
+    uint32_t sys_targets;
+    uint32_t step_dropped;
+    uint32_t sys_dropped;
+    uint64_t step_count;
+    uint64_t sys_count;
+    uint64_t diag_tif;
+    uint64_t diag_stack;
+    uint64_t diag_pstate;
+    uint64_t diag_rsvd;
 };
 
 #endif /* SIDBG_UAPI_H */
