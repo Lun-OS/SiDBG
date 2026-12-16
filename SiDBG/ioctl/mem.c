@@ -140,6 +140,8 @@ long sidbg_ioc_pte(unsigned long arg)
     } else {
         sidbg_proc_t proc;
 
+        if (!sidbg_pgd_offset())
+            (void)sidbg_proc_calibrate((uint64_t)arg);
         r = sidbg_proc_acquire((int)req.pid, &proc);
         if (r < 0)
             return r;
