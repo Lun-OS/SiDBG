@@ -13,6 +13,7 @@ struct pid;
 #include "mem/walk/walk.h"
 #include "mem/phys/phys.h"
 #include <kallsyms.h>
+#include <symbol.h>
 
 #include "core/uaccess.h"
 #include "core/log.h"
@@ -22,6 +23,13 @@ struct pid;
 #define SIDBG_TASK_SCAN_LEN   0x300
 #define SIDBG_REFCOUNT_MAX    0x1000000U
 #define SIDBG_USAGE_CANDS     8
+
+/* Leading fields of KernelPatch's exported mm_struct_offset. */
+struct sidbg_kp_mm_offsets {
+    int16_t mmap_base_offset;
+    int16_t task_size_offset;
+    int16_t pgd_offset;
+};
 
 static int g_pgd_off;
 static int g_usage_off;
@@ -202,6 +210,58 @@ static int probe_usage_offset(void)
     return -1;
 }
 
+/* Returns the live TTBR1 root as an image-mapped address; 0 when unknown. */
+static uint64_t ttbr1_root_va(void)
+{
+    uint64_t ttbr1;
+    uint64_t pa;
+    uint32_t ps = sidbg_kernel_page_shift();
+
+    if (!ps)
+        return 0;
+    asm volatile("mrs %0, ttbr1_el1" : "=r"(ttbr1));
+    pa = ttbr1 & 0x0000fffffffffffeULL;
+    pa &= ~((1ULL << ps) - 1);
+    if (!pa)
+        return 0;
+    return sidbg_phys_to_kimg(pa);
+}
+
+/* Matches init_mm fields against the live TTBR1 root; -1 when unavailable. */
+static int probe_pgd_offset_init_mm(void)
+{
+    uint64_t init_mm = kallsyms_lookup_name("init_mm");
+    uint64_t root = ttbr1_root_va();
+    int off;
+
+    if (!init_mm || !root)
+        return -1;
+    for (off = 0; off + 8 <= SIDBG_MM_SCAN_LEN; off += 8) {
+        uint64_t cand = 0;
+
+        if (sidbg_copy_from_kn(&cand, (const void *)(init_mm + (uint64_t)off), 8))
+            continue;
+        if (cand == root)
+            return off;
+    }
+    return -1;
+}
+
+/* Reads the pgd offset KernelPatch resolved; -1 when absent or out of range. */
+static int probe_pgd_offset_kp(void)
+{
+    struct sidbg_kp_mm_offsets offs;
+    unsigned long addr = symbol_lookup_name("mm_struct_offset");
+
+    if (!addr)
+        return -1;
+    if (sidbg_copy_from_kn(&offs, (const void *)addr, sizeof(offs)))
+        return -1;
+    if (offs.pgd_offset <= 0 || offs.pgd_offset > SIDBG_MM_SCAN_LEN - 8)
+        return -1;
+    return (int)offs.pgd_offset;
+}
+
 int sidbg_proc_init(void)
 {
     g_put_task = (void (*)(struct task_struct *))kallsyms_lookup_name("__put_task_struct");
@@ -209,6 +269,17 @@ int sidbg_proc_init(void)
         kpm_err("task usage offset unresolved\n");
         return -SIDBG_ENODEV;
     }
+
+    g_pgd_off = probe_pgd_offset_init_mm();
+    if (g_pgd_off > 0) {
+        kpm_dbg("pgd offset %d src=init_mm\n", g_pgd_off);
+        return 0;
+    }
+    g_pgd_off = probe_pgd_offset_kp();
+    if (g_pgd_off > 0)
+        kpm_dbg("pgd offset %d src=kp\n", g_pgd_off);
+    else
+        kpm_dbg("pgd offset pending lazy probe\n");
     return 0;
 }
 
@@ -218,12 +289,19 @@ int sidbg_proc_calibrate(uint64_t known_va)
     void *mm;
     void *task;
     int off;
+    int shift;
+    uint64_t align_mask;
     uint64_t phys;
 
     if (g_pgd_off > 0)
         return 0;
     if (!known_va)
         return -1;
+
+    shift = sidbg_pgdir_shift(sidbg_user_va_bits(), sidbg_user_page_shift());
+    if (!shift || shift >= sidbg_user_va_bits())
+        return -1;
+    align_mask = (8ULL << (sidbg_user_va_bits() - shift)) - 1;
 
     task = sidbg_current();
     if (!task)
@@ -232,17 +310,17 @@ int sidbg_proc_calibrate(uint64_t known_va)
     if (!mm)
         return -1;
 
-    for (off = 0; off < SIDBG_MM_SCAN_LEN; off += 8) {
+    for (off = 0; off + 8 <= SIDBG_MM_SCAN_LEN; off += 8) {
         uint64_t cand = 0;
 
         if (sidbg_copy_from_kn(&cand, (const char *)mm + off, 8))
             continue;
-        if (!cand || (cand & 0xfff))
+        if (!cand || (cand & align_mask))
             continue;
         g_pgd_off = off;
         if (sidbg_walk(cand, known_va, &phys) == 0) {
             mmput((struct mm_struct *)mm);
-            kpm_dbg("mm->pgd offset %d\n", off);
+            kpm_dbg("pgd offset %d src=lazy\n", off);
             return 0;
         }
         g_pgd_off = 0;

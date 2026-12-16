@@ -33,7 +33,7 @@ static uint32_t page_shift_of_tg0(uint64_t tg)
 static uint32_t page_shift_of_tg1(uint64_t tg)
 {
     if (tg == 1)
-        return 16;   /* 64K */
+        return 14;   /* 16K */
     if (tg == 3)
         return 16;   /* 64K */
     return 12;       /* 4K */
