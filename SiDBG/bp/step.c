@@ -138,6 +138,84 @@ void trace_step_cpu_clear(void)
     }
 }
 
+#define SIDBG_TIF_SINGLESTEP (1ULL << 21)
+
+static uintptr_t g_syscall_exit;
+static int g_tif_hooked;
+
+/* Clears or sets TIF_SINGLESTEP on the running task. The thread flags word
+ * sits at the start of task_struct. */
+static void tif_singlestep_update(int set)
+{
+    uint64_t *p = (uint64_t *)(uintptr_t)trace_current();
+    uint64_t old;
+    uint64_t newv;
+    uint64_t err;
+
+    do {
+        asm volatile("ldaxr %[old], [%[p]]\n"
+                     : [old] "=&r"(old)
+                     : [p] "r"(p)
+                     : "memory");
+        newv = set ? (old | SIDBG_TIF_SINGLESTEP)
+                   : (old & ~(uint64_t)SIDBG_TIF_SINGLESTEP);
+        asm volatile("stlxr %w[err], %[new], [%[p]]\n"
+                     : [err] "=&r"(err)
+                     : [new] "r"(newv), [p] "r"(p)
+                     : "memory");
+    } while (err);
+}
+
+/* syscall_trace_exit reports a pseudo step while TIF_SINGLESTEP is set.
+ * The bit is cleared for the duration of that call so the report is
+ * skipped; the after callback restores it for the return to user mode. */
+static void tif_report_before(hook_fargs1_t *fargs, void *udata)
+{
+    (void)fargs;
+    (void)udata;
+    if (!trace_step_find(trace_current()))
+        return;
+    tif_singlestep_update(0);
+}
+
+static void tif_report_after(hook_fargs1_t *fargs, void *udata)
+{
+    (void)fargs;
+    (void)udata;
+    if (!trace_step_find(trace_current()))
+        return;
+    tif_singlestep_update(1);
+}
+
+static void tif_hook_on(void)
+{
+    hook_err_t err;
+
+    if (g_tif_hooked)
+        return;
+    if (!g_syscall_exit)
+        g_syscall_exit = kallsyms_lookup_name("syscall_trace_exit");
+    if (!g_syscall_exit) {
+        kpm_warn("tif hook: symbol missing\n");
+        return;
+    }
+    err = hook_wrap((void *)g_syscall_exit, 1, tif_report_before,
+                    tif_report_after, 0);
+    if (err != HOOK_NO_ERR) {
+        kpm_warn("tif hook failed: %d\n", (int)err);
+        return;
+    }
+    g_tif_hooked = 1;
+}
+
+static void tif_hook_off(void)
+{
+    if (!g_tif_hooked)
+        return;
+    hook_unwrap((void *)g_syscall_exit, tif_report_before, 0);
+    g_tif_hooked = 0;
+}
+
 int trace_step_probe_on(void)
 {
     uint64_t *dfi = (uint64_t *)(uintptr_t)kallsyms_lookup_name("debug_fault_info");
@@ -161,6 +239,7 @@ int trace_step_probe_on(void)
         if (hook(kf_do_el0_softstep, softstep_replace,
                  &g_softstep_backup) != 0)
             return -SIDBG_ENODEV;
+        tif_hook_on();
         g_step_hooked = 1;
         return 0;
     }
@@ -172,6 +251,7 @@ int trace_step_probe_on(void)
     g_saved_fn = dfi[3];
     dfi[3] = (uint64_t)(uintptr_t)sidbg_softstep_handler;
     g_probe_mode = 3;
+    tif_hook_on();
     g_step_hooked = 1;
     kpm_dbg("swap: base=%llx old=%llx new=%llx read=%llx\n",
         (uint64_t)(uintptr_t)dfi, g_saved_fn,
@@ -216,6 +296,7 @@ void trace_step_probe_off(void)
         g_fault_info[3] = g_saved_fn;
     else
         unhook(kf_do_el0_softstep);
+    tif_hook_off();
     g_probe_mode = 0;
     g_step_hooked = 0;
 }
