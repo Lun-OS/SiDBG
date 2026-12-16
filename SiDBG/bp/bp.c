@@ -3,6 +3,7 @@
 #include <ktypes.h>
 #include <kallsyms.h>
 #include <hook.h>
+#include <linux/fs.h>
 
 #include "core/api/uapi.h"
 #include "core/log.h"
@@ -294,6 +295,50 @@ static void *sidbg_cpu_evt(void *percpu_base, unsigned int cpu)
  * re-triggering the watchpoint; hits are recorded via the perf_bp_event
  * hook below. */
 
+/* Possible CPUs from sysfs, in the "0-7" / "0-3,5-7" cpulist form. The
+ * module cannot know the kernel's NR_CPUS, so the cpulist is the only
+ * source that stays correct when nr_cpu_ids is compiled out. Returns 0
+ * when the file cannot be read. */
+static uint32_t cpu_count_sysfs(void)
+{
+    char buf[96];
+    loff_t pos = 0;
+    long n;
+    uint32_t max = 0;
+    uint32_t cur = 0;
+    int have = 0;
+    int i;
+    void *f;
+
+    if (!kf_filp_open || !kf_kernel_read || !kf_filp_close)
+        return 0;
+    f = (void *)kf_filp_open("/sys/devices/system/cpu/possible", 0, 0);
+    if (!ptr_ok(f))
+        return 0;
+    n = (long)kf_kernel_read(f, buf, sizeof(buf) - 1, &pos);
+    kf_filp_close(f, 0);
+    if (n <= 0)
+        return 0;
+    buf[n] = 0;
+
+    for (i = 0; i < (int)n; i++) {
+        char c = buf[i];
+
+        if (c >= '0' && c <= '9') {
+            cur = cur * 10 + (uint32_t)(c - '0');
+            have = 1;
+        } else {
+            if (have && cur > max)
+                max = cur;
+            cur = 0;
+            have = 0;
+        }
+    }
+    if (have && cur > max)
+        max = cur;
+    return max + 1;
+}
+
 static int probe(void)
 {
     struct sidbg_perf_attr pa;
@@ -354,11 +399,20 @@ int sidbg_bp_init(void)
     {
         uint64_t v = 0;
         void *addr = (void *)kallsyms_lookup_name("nr_cpu_ids");
+        uint32_t src = 0;
 
-        if (addr && !sidbg_copy_from_kn(&v, addr, 4))
+        if (addr && !sidbg_copy_from_kn(&v, addr, 4) && v) {
             g_nr_cpus = (uint32_t)v;
-        if (!g_nr_cpus || g_nr_cpus > 64)
+            src = 1;
+        } else {
+            g_nr_cpus = cpu_count_sysfs();
+            src = g_nr_cpus ? 2 : 0;
+        }
+        if (!g_nr_cpus)
             g_nr_cpus = 8;
+        if (g_nr_cpus > SIDBG_MAX_CPUS)
+            g_nr_cpus = SIDBG_MAX_CPUS;
+        kpm_info("bp cpus=%u src=%u\n", g_nr_cpus, src);
     }
 
     release = (long (*)(void *))kallsyms_lookup_name("perf_event_release_kernel");
