@@ -147,11 +147,16 @@ static int kern_walk(uint64_t va, uint64_t *entry_va, uint64_t *desc,
 {
     uint32_t ps = sidbg_kernel_page_shift();
     int va_bits = sidbg_kernel_va_bits();
-    uint64_t shift = (va_bits >= 48) ? (uint64_t)ps + 27 : (uint64_t)ps + 18;
+    int shift = sidbg_pgdir_shift(va_bits, ps);
+    uint64_t idx_mask;
     uint64_t ttbr1 = 0;
     uint64_t tbl_va;
     uint64_t e_va = 0;
     uint64_t d = 0;
+
+    if (!shift || shift >= va_bits || va_bits - shift > 16)
+        return -1;
+    idx_mask = (1ULL << (va_bits - shift)) - 1;
 
     asm volatile("mrs %0, ttbr1_el1" : "=r"(ttbr1));
     tbl_va = sidbg_phys_to_va(ttbr1 & SIDBG_TTBR_BADDR);
@@ -163,7 +168,7 @@ static int kern_walk(uint64_t va, uint64_t *entry_va, uint64_t *desc,
     }
 
     for (;;) {
-        uint64_t idx = (va >> shift) & 0x1ffull;
+        uint64_t idx = (va >> shift) & idx_mask;
 
         e_va = tbl_va + idx * 8;
         if (sidbg_copy_from_kn(&d, (const void *)e_va, 8)) {
@@ -178,7 +183,7 @@ static int kern_walk(uint64_t va, uint64_t *entry_va, uint64_t *desc,
             return -1;
         }
 
-        if (shift == ps) {
+        if (shift == (int)ps) {
             /* Level 3 leaf descriptors carry the software table bit on
              * arm64 (PTE_TYPE_PAGE is 3, pgtable-hwdef.h), so both 01
              * and 11 encode a page here. */
@@ -196,6 +201,7 @@ static int kern_walk(uint64_t va, uint64_t *entry_va, uint64_t *desc,
                 return -1;
             }
             shift -= 9;
+            idx_mask = 0x1ffull;
             continue;
         }
 
