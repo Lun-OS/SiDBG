@@ -36,6 +36,7 @@ static uint32_t g_sys_targets_n;
  * them (zero-residency rule). */
 static uint32_t g_step_need;
 static uint32_t g_sys_need;
+static int g_exit_tp_on;
 
 /* Fixed-size block moves that the compiler expands into loads and stores
  * (large builtins would pull in memset/memcpy, which do not link here). */
@@ -62,7 +63,7 @@ static struct trace_target *target_find(struct trace_target *tbl,
     uint32_t i;
 
     for (i = 0; i < n; i++)
-        if (tbl[i].task == task)
+        if (!tbl[i].dead && tbl[i].task == task)
             return &tbl[i];
     return 0;
 }
@@ -78,6 +79,7 @@ static struct trace_target *target_add(struct trace_target *tbl,
     t = &tbl[(*n)++];
     t->task = task;
     t->pid = pid;
+    t->dead = 0;
     return t;
 }
 
@@ -97,6 +99,34 @@ static void target_drop(struct trace_target *tbl, uint32_t *n,
         (*need)--;
         if (!*need)
             probe_off();
+    }
+}
+
+/* Mark the traced entry for pruning. */
+static void step_exit_cb(void *data, void *task)
+{
+    uint32_t i;
+
+    (void)data;
+    for (i = 0; i < g_step_targets_n; i++)
+        if (g_step_targets[i].task == task)
+            g_step_targets[i].dead = 1;
+}
+
+/* Drop dead entries. Runs in ioctl context. */
+static void step_prune(void)
+{
+    uint32_t i = 0;
+
+    while (i < g_step_targets_n) {
+        struct trace_target *t = &g_step_targets[i];
+
+        if (!t->dead) {
+            i++;
+            continue;
+        }
+        target_drop(g_step_targets, &g_step_targets_n, t, &g_step_need,
+                    trace_step_probe_off);
     }
 }
 
@@ -153,6 +183,8 @@ long sidbg_trace_set(const struct sidbg_trace_set_req *req)
     void *task;
     struct trace_target *t;
     long rc;
+
+    step_prune();
 
     if (req->kind != SIDBG_TRACE_KIND_STEP &&
         req->kind != SIDBG_TRACE_KIND_SYSCALL)
@@ -239,6 +271,8 @@ long sidbg_trace_fetch(const struct sidbg_trace_list_req *req)
     void *ring;
     uint32_t n;
 
+    step_prune();
+
     if (req->kind == SIDBG_TRACE_KIND_STEP) {
         avail = g_step_fill;
         esz = (uint32_t)sizeof(struct sidbg_trace_step);
@@ -296,7 +330,7 @@ void sidbg_trace_clear(const struct sidbg_trace_clear_req *req)
 
 void sidbg_trace_state(struct sidbg_trace_state *out)
 {
-    uint32_t i;
+    step_prune();
 
 
     out->step_support = kf_do_el0_softstep != 0 ||
@@ -342,6 +376,8 @@ long sidbg_trace_stop(const struct sidbg_trace_set_req *req)
     void *task = trace_task(req->pid);
     struct trace_target *t;
 
+    step_prune();
+
     if (!task)
         return -SIDBG_ESRCH;
 
@@ -372,6 +408,15 @@ long sidbg_trace_stop(const struct sidbg_trace_set_req *req)
 
 int sidbg_trace_init(void)
 {
+    if (!kf_tracepoint_probe_register || !kf_tp_sched_exit) {
+        kpm_warn("exit tracepoint unavailable\n");
+        return 0;
+    }
+    if (kf_tracepoint_probe_register(kf_tp_sched_exit, step_exit_cb, 0) != 0) {
+        kpm_warn("exit tracepoint register failed\n");
+        return 0;
+    }
+    g_exit_tp_on = 1;
     return 0;
 }
 
@@ -396,6 +441,10 @@ void sidbg_trace_exit(void)
     trace_step_probe_off();
     trace_sys_probe_off();
     trace_step_cpu_clear();
+    if (g_exit_tp_on) {
+        kf_tracepoint_probe_unregister(kf_tp_sched_exit, step_exit_cb, 0);
+        g_exit_tp_on = 0;
+    }
 
     if (g_step_ring)
         kf_vfree(g_step_ring);

@@ -22,6 +22,7 @@ extern int (*kf_tracepoint_probe_register)(void *tp, void *cb, void *data);
 extern int (*kf_tracepoint_probe_unregister)(void *tp, void *cb, void *data);
 extern void *kf_tp_sys_enter;
 extern void *kf_tp_sys_exit;
+extern void *kf_tp_sched_exit;
 extern void *kf_default_overflow;
 extern int (*kf_task_work_add)(void *task, void *work, int urgent);
 extern long (*kf_schedule_timeout_interruptible)(long timeout);

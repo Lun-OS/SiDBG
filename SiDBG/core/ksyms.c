@@ -98,6 +98,8 @@ int sidbg_ksyms_init(void)
         (void *)kallsyms_lookup_name("tracepoint_probe_unregister");
     kf_tp_sys_enter = (void *)kallsyms_lookup_name("__tracepoint_sys_enter");
     kf_tp_sys_exit = (void *)kallsyms_lookup_name("__tracepoint_sys_exit");
+    kf_tp_sched_exit =
+        (void *)kallsyms_lookup_name("__tracepoint_sched_process_exit");
     kf_do_el0_softstep = (void *)kallsyms_lookup_name("do_el0_softstep");
     kf_task_work_add = (void *)kallsyms_lookup_name("task_work_add");
     kf_default_overflow =

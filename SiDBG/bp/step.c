@@ -143,8 +143,7 @@ void trace_step_cpu_clear(void)
 static uintptr_t g_syscall_exit;
 static int g_tif_hooked;
 
-/* Clears or sets TIF_SINGLESTEP on the running task. The thread flags word
- * sits at the start of task_struct. */
+/* Toggle TIF_SINGLESTEP in the running task's thread flags word. */
 static void tif_singlestep_update(int set)
 {
     uint64_t *p = (uint64_t *)(uintptr_t)trace_current();
@@ -166,9 +165,7 @@ static void tif_singlestep_update(int set)
     } while (err);
 }
 
-/* syscall_trace_exit reports a pseudo step while TIF_SINGLESTEP is set.
- * The bit is cleared for the duration of that call so the report is
- * skipped; the after callback restores it for the return to user mode. */
+/* Clear TIF_SINGLESTEP around syscall_trace_exit; restore it after. */
 static void tif_report_before(hook_fargs1_t *fargs, void *udata)
 {
     (void)fargs;

@@ -17,6 +17,7 @@
 struct trace_target {
     void *task;
     uint32_t pid;
+    uint32_t dead;   /* marked by the exit tracepoint */
 };
 
 int sidbg_trace_init(void);
