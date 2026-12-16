@@ -27,11 +27,9 @@ long sidbg_trace_fetch(const struct sidbg_trace_list_req *req);
 void sidbg_trace_clear(const struct sidbg_trace_clear_req *req);
 void sidbg_trace_state(struct sidbg_trace_state *out);
 
-/* step.c: keep the die-chain hook / do_el0_softstep replacement mounted
- * while at least one target is live. */
-int trace_step_probe_on(uint64_t fault_info_addr, uint64_t ssh_addr,
-                        uint64_t user_en_addr, uint64_t user_dis_addr,
-                        uint64_t on_each_cpu_addr, uint64_t smp_call_fn_addr);
+/* step.c: keep the fault slot takeover / do_el0_softstep replacement
+ * mounted while at least one target is live. */
+int trace_step_probe_on(void);
 void trace_step_enable(void *task);
 void trace_step_disable(void *task);
 void trace_step_probe_off(void);

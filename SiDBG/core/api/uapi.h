@@ -57,11 +57,11 @@
 #define SIDBG_IOC_TRAP_SET       SIDBG_IOC(SIDBG_IOC_RW, 'S', 29, 288)
 #define SIDBG_IOC_TRAP_RESUME    SIDBG_IOC(SIDBG_IOC_RW, 'S', 30, 8)
 #define SIDBG_IOC_TRAP_LIST      SIDBG_IOC(SIDBG_IOC_RW, 'S', 31, 16)
-#define SIDBG_IOC_TRACE_SET      SIDBG_IOC(SIDBG_IOC_RW, 'S', 32, 72)
+#define SIDBG_IOC_TRACE_SET      SIDBG_IOC(SIDBG_IOC_RW, 'S', 32, 8)
 #define SIDBG_IOC_TRACE_GET      SIDBG_IOC(SIDBG_IOC_RW, 'S', 33, 16)
 #define SIDBG_IOC_TRACE_CLEAR    SIDBG_IOC(SIDBG_IOC_RW, 'S', 34, 8)
 #define SIDBG_IOC_TRACE_STATE    SIDBG_IOC(SIDBG_IOC_RW, 'S', 35, 64)
-#define SIDBG_IOC_TRACE_STOP     SIDBG_IOC(SIDBG_IOC_RW, 'S', 36, 72)
+#define SIDBG_IOC_TRACE_STOP     SIDBG_IOC(SIDBG_IOC_RW, 'S', 36, 8)
 
 #define SIDBG_TRACE_KIND_STEP    0
 #define SIDBG_TRACE_KIND_SYSCALL 1
@@ -191,18 +191,11 @@ struct sidbg_bp_trap_info {
     uint64_t hit_count;
 };
 
-/* TRACE_SET request, 40 bytes. Step mode carries the addresses the
- * controller resolved from /proc/kallsyms; the module performs no
- * symbol resolution. TRACE_STOP sends the first two fields only. */
+/* TRACE_SET / TRACE_STOP request, 8 bytes: kind and pid. Step mode
+ * resolves its kernel symbols inside the module. */
 struct sidbg_trace_set_req {
     uint32_t kind;
     uint32_t pid;
-    uint64_t fault_info_addr;
-    uint64_t ssh_addr;
-    uint64_t user_en_addr;
-    uint64_t user_dis_addr;
-    uint64_t on_each_cpu_addr;
-    uint64_t smp_call_fn_addr;
 };
 
 /* TRACE_CLEAR request, 8 bytes. kind = 0xffffffff clears both rings. */

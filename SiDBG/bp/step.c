@@ -2,6 +2,7 @@
 #include <compiler.h>
 #include <ktypes.h>
 #include <hook.h>
+#include <kallsyms.h>
 
 #include "core/api/uapi.h"
 #include "core/log.h"
@@ -11,8 +12,8 @@
 
 /* Two report paths, selected at probe mount time:
  * - slot takeover (4.4-6.12): the HWSS entry of debug_fault_info points
- *   at the module handler; the controller passes the array base and the
- *   original handler, the module performs no symbol resolution
+ *   at the module handler; the module resolves the array base and the
+ *   original handler itself
  * - full replacement of do_el0_softstep (6.13+, where the fault slot is
  *   reached through a static call and cannot be swapped)
  * Both record 34 registers per step of a target task and swallow the
@@ -107,10 +108,8 @@ static void softstep_replace(uint64_t esr, void *regs)
     orig(esr, regs);
 }
 
-/* fault_info_addr is the debug_fault_info array base, ssh_addr the
- * original single_step_handler; both are resolved by the controller.
- * Each fault_info entry is 24 bytes with fn at offset 0; slot 1 (HWSS)
- * starts at offset 24. */
+/* Each debug_fault_info entry is 24 bytes with fn at offset 0; slot 1
+ * (HWSS) starts at offset 24. */
 /* Clear MDSCR.SS on every CPU. Leftover SS=1 on a CPU that later
  * enters idle or other kernel code raises a step exception in a
  * context with no process to receive it. */
@@ -139,11 +138,15 @@ void trace_step_cpu_clear(void)
     }
 }
 
-int trace_step_probe_on(uint64_t fault_info_addr, uint64_t ssh_addr,
-                        uint64_t user_en_addr, uint64_t user_dis_addr,
-                        uint64_t on_each_cpu_addr, uint64_t smp_call_fn_addr)
+int trace_step_probe_on(void)
 {
-    uint64_t *dfi = (uint64_t *)(uintptr_t)fault_info_addr;
+    uint64_t *dfi = (uint64_t *)(uintptr_t)kallsyms_lookup_name("debug_fault_info");
+    uint64_t ssh_addr = (uint64_t)kallsyms_lookup_name("single_step_handler");
+
+    g_user_en_addr = (uint64_t)kallsyms_lookup_name("user_enable_single_step");
+    g_user_dis_addr = (uint64_t)kallsyms_lookup_name("user_disable_single_step");
+    g_on_each_cpu_addr = (uint64_t)kallsyms_lookup_name("on_each_cpu");
+    g_smp_call_fn_addr = (uint64_t)kallsyms_lookup_name("smp_call_function");
 
     if (g_step_hooked) {
         /* Dead targets leave the probe mounted; rewriting the slot is
@@ -161,27 +164,22 @@ int trace_step_probe_on(uint64_t fault_info_addr, uint64_t ssh_addr,
         g_step_hooked = 1;
         return 0;
     }
-    if (!dfi || !ssh_addr || !user_en_addr || !user_dis_addr ||
-        (!on_each_cpu_addr && !smp_call_fn_addr))
+    if (!dfi || !ssh_addr || !g_user_en_addr || !g_user_dis_addr ||
+        (!g_on_each_cpu_addr && !g_smp_call_fn_addr))
         return -SIDBG_EINVAL;
     g_fault_info = dfi;
     g_ssh_addr = ssh_addr;
-    g_user_en_addr = user_en_addr;
-    g_user_dis_addr = user_dis_addr;
-    g_on_each_cpu_addr = on_each_cpu_addr;
-    g_smp_call_fn_addr = smp_call_fn_addr;
-    g_smp_call_fn_addr = smp_call_fn_addr;
     g_saved_fn = dfi[3];
     dfi[3] = (uint64_t)(uintptr_t)sidbg_softstep_handler;
     g_probe_mode = 3;
     g_step_hooked = 1;
     kpm_dbg("swap: base=%llx old=%llx new=%llx read=%llx\n",
-        fault_info_addr, g_saved_fn,
+        (uint64_t)(uintptr_t)dfi, g_saved_fn,
         (uint64_t)(uintptr_t)sidbg_softstep_handler, dfi[3]);
     return 0;
 }
 
-/* Single-step enable/disable on a target, addresses controller-supplied. */
+/* Single-step enable/disable on a target. */
 void trace_step_enable(void *task)
 {
     void (*fn)(void *) = (void (*)(void *))(uintptr_t)g_user_en_addr;

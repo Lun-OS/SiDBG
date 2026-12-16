@@ -168,26 +168,7 @@ long sidbg_trace_set(const struct sidbg_trace_set_req *req)
             return 0;
         }
 
-        kpm_dbg("diag: set req fi=%llx ssh=%llx en=%llx dis=%llx oec=%llx\n",
-                req->fault_info_addr, req->ssh_addr, req->user_en_addr,
-                req->user_dis_addr, req->on_each_cpu_addr);
-        /* KP-lookup vs controller-provided comparison for six symbols. */
-        {
-            const char *names[6] = { "debug_fault_info",
-                                     "single_step_handler",
-                                     "user_enable_single_step",
-                                     "user_disable_single_step",
-                                     "on_each_cpu", "smp_call_function" };
-            int ni;
-
-            for (ni = 0; ni < 6; ni++)
-                kpm_dbg("diag: kp %s=%llx\n", names[ni],
-                        (uint64_t)kallsyms_lookup_name(names[ni]));
-        }
-        rc = trace_step_probe_on(req->fault_info_addr, req->ssh_addr,
-                                 req->user_en_addr, req->user_dis_addr,
-                                 req->on_each_cpu_addr,
-                                 req->smp_call_fn_addr);
+        rc = trace_step_probe_on();
         if (rc != 0) {
             sidbg_task_put(task);
             return rc;
