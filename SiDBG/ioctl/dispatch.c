@@ -15,6 +15,8 @@ long sidbg_ioctl_dispatch(unsigned int cmd, unsigned long arg)
 
     if (cmd == SIDBG_IOC_STATUS)
         return sidbg_ioc_status(arg);
+    if (cmd == SIDBG_IOC_PTE_READ)
+        return sidbg_ioc_pte(arg);
     if (nr >= 21 && nr <= 36)
         return sidbg_ioc_bp(cmd, arg);
 

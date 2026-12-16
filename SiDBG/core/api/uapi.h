@@ -45,6 +45,9 @@
 #define SIDBG_IOC_TEXT_WRITE_BB  SIDBG_IOC(SIDBG_IOC_RW, 'S', 19, 24)
 #define SIDBG_IOC_TEXT_RESTORE   SIDBG_IOC(SIDBG_IOC_RW, 'S', 20, 24)
 
+/* arg is struct sidbg_mem_req; the reply is written to req.buf. */
+#define SIDBG_IOC_PTE_READ       SIDBG_IOC(SIDBG_IOC_RW, 'S', 37, 16)
+
 /* Hardware breakpoints. */
 #define SIDBG_IOC_BP_SET         SIDBG_IOC(SIDBG_IOC_RW, 'S', 21, 32)
 #define SIDBG_IOC_BP_CLEAR       SIDBG_IOC(SIDBG_IOC_RW, 'S', 22, 8)
@@ -79,6 +82,13 @@ struct sidbg_phys_req {
     uint32_t rsvd;
     uint64_t phys;
     uint64_t buf;
+};
+
+/* PTE_READ reply, 16 bytes. */
+struct sidbg_pte_reply {
+    uint64_t entry;   /* raw leaf descriptor */
+    uint32_t bits;    /* page size exponent: 12/14/16/21/30 */
+    uint32_t level;   /* 0 not mapped, 1 block, 2 leaf */
 };
 
 #define SIDBG_O_RDONLY   0

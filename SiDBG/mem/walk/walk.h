@@ -17,6 +17,13 @@ int sidbg_walk(uint64_t pgd_va, uint64_t vaddr, uint64_t *out_phys);
 /* Resolves phys for a kernel VA through TTBR1. 0 on success. */
 int sidbg_walk_kernel(uint64_t vaddr, uint64_t *out_phys);
 
+/* Returns the leaf descriptor and its level: 0 not mapped, 1 block, 2 leaf.
+ * 0 on success. */
+int sidbg_walk_entry(uint64_t pgd_va, uint64_t vaddr, uint64_t *entry,
+                     uint32_t *bits, uint32_t *level);
+int sidbg_walk_entry_kernel(uint64_t vaddr, uint64_t *entry,
+                            uint32_t *bits, uint32_t *level);
+
 typedef struct {
     void *pid;
     void *task;
