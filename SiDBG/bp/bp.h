@@ -12,6 +12,7 @@ long sidbg_bp_set(const struct sidbg_bp_req *req);
 long sidbg_bp_clear(uint32_t idx);
 long sidbg_bp_list(const struct sidbg_bp_list_req *req);
 long sidbg_bp_info(struct sidbg_bp_info *out);
+long sidbg_bp_info_out(void *dst);
 long sidbg_bp_log_fetch(const struct sidbg_bp_list_req *req);
 void sidbg_bp_log_clear(void);
 long sidbg_bp_regmod_set(const struct sidbg_bp_regmod_req *req);

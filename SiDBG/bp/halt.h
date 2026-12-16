@@ -14,10 +14,12 @@ void sidbg_trap_exit(void);
 int sidbg_trap_arm(uint32_t slot);
 
 long sidbg_trap_get(uint32_t trap_id, struct sidbg_bp_regs *out);
+long sidbg_trap_get_out(void *dst);
 long sidbg_trap_set(uint32_t trap_id, uint64_t mask,
                     const struct sidbg_bp_regs *regs);
 long sidbg_trap_resume(uint32_t trap_id, uint32_t flags);
 long sidbg_trap_list(struct sidbg_bp_trap_info *out, uint32_t max);
+long sidbg_trap_list_out(const struct sidbg_bp_list_req *req);
 void sidbg_trap_release_all(void);
 
 #endif /* SIDBG_HALT_H */

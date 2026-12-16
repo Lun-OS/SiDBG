@@ -43,16 +43,8 @@ long sidbg_ioc_bp(unsigned int cmd, unsigned long arg)
             return -SIDBG_EFAULT;
         return sidbg_bp_list(&req);
     }
-    case SIDBG_IOC_BP_INFO: {
-        struct sidbg_bp_info info;
-        long r = sidbg_bp_info(&info);
-
-        if (r)
-            return r;
-        if (sidbg_copy_to_user((void __user *)arg, &info, sizeof(info)))
-            return -SIDBG_EFAULT;
-        return 0;
-    }
+    case SIDBG_IOC_BP_INFO:
+        return sidbg_bp_info_out((void __user *)arg);
     case SIDBG_IOC_BP_LOG_FETCH: {
         struct sidbg_bp_list_req req;
 
@@ -70,20 +62,8 @@ long sidbg_ioc_bp(unsigned int cmd, unsigned long arg)
             return -SIDBG_EFAULT;
         return sidbg_bp_regmod_set(&req);
     }
-    case SIDBG_IOC_TRAP_GET: {
-        struct sidbg_bp_idx_req req;
-        struct sidbg_bp_regs regs;
-        long r;
-
-        if (sidbg_copy_from_user(&req, (const void __user *)arg, sizeof(req)))
-            return -SIDBG_EFAULT;
-        r = sidbg_trap_get(req.idx, &regs);
-        if (r)
-            return r;
-        if (sidbg_copy_to_user((void __user *)arg, &regs, sizeof(regs)))
-            return -SIDBG_EFAULT;
-        return 0;
-    }
+    case SIDBG_IOC_TRAP_GET:
+        return sidbg_trap_get_out((void __user *)arg);
     case SIDBG_IOC_TRAP_SET: {
         struct sidbg_bp_trap_set_req req;
 
@@ -100,19 +80,10 @@ long sidbg_ioc_bp(unsigned int cmd, unsigned long arg)
     }
     case SIDBG_IOC_TRAP_LIST: {
         struct sidbg_bp_list_req req;
-        struct sidbg_bp_trap_info out[8];
-        long n;
 
         if (sidbg_copy_from_user(&req, (const void __user *)arg, sizeof(req)))
             return -SIDBG_EFAULT;
-        if (req.max > 8)
-            return -SIDBG_EINVAL;
-        n = sidbg_trap_list(out, req.max);
-        if (n > 0 &&
-            sidbg_copy_to_user((void __user *)(unsigned long)req.buf, out,
-                               (unsigned long)n * sizeof(out[0])))
-            return -SIDBG_EFAULT;
-        return n;
+        return sidbg_trap_list_out(&req);
     }
     case SIDBG_IOC_TRACE_SET: {
         struct sidbg_trace_set_req req;
@@ -143,14 +114,8 @@ long sidbg_ioc_bp(unsigned int cmd, unsigned long arg)
         sidbg_trace_clear(&req);
         return 0;
     }
-    case SIDBG_IOC_TRACE_STATE: {
-        struct sidbg_trace_state st;
-
-        sidbg_trace_state(&st);
-        if (sidbg_copy_to_user((void __user *)arg, &st, sizeof(st)))
-            return -SIDBG_EFAULT;
-        return 0;
-    }
+    case SIDBG_IOC_TRACE_STATE:
+        return sidbg_trace_state_out((void __user *)arg);
     case SIDBG_IOC_KFUNC_ADD: {
         struct sidbg_kfunc_req req;
 

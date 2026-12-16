@@ -300,8 +300,8 @@ long sidbg_trace_fetch(const struct sidbg_trace_list_req *req)
     for (n = 0; n < req->max && n < avail; n++) {
         uint32_t pos = (head + entries - 1 - n) % entries;
 
-        if (sidbg_copy_to_user((void __user *)(unsigned long)(req->buf +
-                               n * esz), (char *)ring + pos * esz, esz))
+        if (sidbg_buf_write((void *)(uintptr_t)(req->buf +
+                             n * esz), (char *)ring + pos * esz, esz))
             return -SIDBG_EFAULT;
     }
     return (long)n;
@@ -356,6 +356,16 @@ void sidbg_trace_state(struct sidbg_trace_state *out)
     /* Live HWSS slot value: our handler means the takeover still holds. */
     out->diag_rsvd = g_fault_info_slot();
     kpm_dbg("diag: soft_calls=%u mode=%u\n", g_soft_calls, g_probe_mode);
+}
+
+long sidbg_trace_state_out(void *dst)
+{
+    struct sidbg_trace_state st;
+
+    sidbg_trace_state(&st);
+    if (sidbg_buf_write(dst, &st, sizeof(st)))
+        return -SIDBG_EFAULT;
+    return 0;
 }
 
 /* Stops one target. The step target leaves the table immediately: the

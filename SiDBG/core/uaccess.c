@@ -41,7 +41,7 @@ int sidbg_uaccess_init(void)
         sym = kallsyms_lookup_name("probe_kernel_write");
     g_to_kn = (copy_kn_fn)sym;
 
-    if (!g_to_user || !g_from_user || !g_from_kn) {
+    if (!g_to_user || !g_from_user || !g_from_kn || !g_to_kn) {
         kpm_err("uaccess symbols missing\n");
         return -SIDBG_ENODEV;
     }
@@ -79,4 +79,31 @@ long sidbg_copy_to_kn(void *to, const void *from, unsigned long n)
     if (!g_to_kn)
         return -1;
     return g_to_kn(to, from, n) ? -1 : 0;
+}
+
+int sidbg_ptr_is_kernel(const void *p)
+{
+    return ((uintptr_t)p >> 63) != 0;
+}
+
+long sidbg_buf_write(void *dst, const void *src, unsigned long n)
+{
+    if (!n)
+        return 0;
+    if (!dst || !src)
+        return -1;
+    if (!sidbg_ptr_is_kernel(dst))
+        return sidbg_copy_to_user((void __user *)dst, src, n);
+    return sidbg_copy_to_kn(dst, src, n);
+}
+
+long sidbg_buf_read(void *dst, const void *src, unsigned long n)
+{
+    if (!n)
+        return 0;
+    if (!dst || !src)
+        return -1;
+    if (!sidbg_ptr_is_kernel(src))
+        return sidbg_copy_from_user(dst, (const void __user *)src, n);
+    return sidbg_copy_from_kn(dst, src, n);
 }

@@ -25,6 +25,7 @@ long sidbg_trace_stop(const struct sidbg_trace_set_req *req);
 long sidbg_trace_fetch(const struct sidbg_trace_list_req *req);
 void sidbg_trace_clear(const struct sidbg_trace_clear_req *req);
 void sidbg_trace_state(struct sidbg_trace_state *out);
+long sidbg_trace_state_out(void *dst);
 
 /* step.c: keep the fault slot takeover / do_el0_softstep replacement
  * mounted while at least one target is live. */

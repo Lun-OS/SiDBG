@@ -225,9 +225,9 @@ long sidbg_kfunc_fetch(const struct sidbg_trace_list_req *req)
         uint32_t pos = (g_head + SIDBG_KFUNC_ENTRIES - 1 - n)
                        % SIDBG_KFUNC_ENTRIES;
 
-        if (sidbg_copy_to_user((void __user *)(unsigned long)(req->buf +
-                               n * sizeof(*g_ring)), &g_ring[pos],
-                               sizeof(*g_ring)))
+        if (sidbg_buf_write((void *)(uintptr_t)(req->buf +
+                             n * sizeof(*g_ring)), &g_ring[pos],
+                             sizeof(*g_ring)))
             return -SIDBG_EFAULT;
     }
     return (long)n;

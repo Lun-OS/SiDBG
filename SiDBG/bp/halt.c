@@ -181,6 +181,22 @@ long sidbg_trap_get(uint32_t trap_id, struct sidbg_bp_regs *out)
     return 0;
 }
 
+long sidbg_trap_get_out(void *dst)
+{
+    struct sidbg_bp_idx_req req;
+    struct sidbg_bp_regs regs;
+    long r;
+
+    if (sidbg_buf_read(&req, dst, sizeof(req)))
+        return -SIDBG_EFAULT;
+    r = sidbg_trap_get(req.idx, &regs);
+    if (r)
+        return r;
+    if (sidbg_buf_write(dst, &regs, sizeof(regs)))
+        return -SIDBG_EFAULT;
+    return 0;
+}
+
 long sidbg_trap_set(uint32_t trap_id, uint64_t mask,
                     const struct sidbg_bp_regs *regs)
 {
@@ -232,6 +248,20 @@ long sidbg_trap_list(struct sidbg_bp_trap_info *out, uint32_t max)
         n++;
     }
     return (long)n;
+}
+
+long sidbg_trap_list_out(const struct sidbg_bp_list_req *req)
+{
+    struct sidbg_bp_trap_info out[8];
+    long n;
+
+    if (req->max > 8)
+        return -SIDBG_EINVAL;
+    n = sidbg_trap_list(out, req->max);
+    if (n > 0 && sidbg_buf_write((void *)(uintptr_t)req->buf, out,
+                                 (unsigned long)n * sizeof(out[0])))
+        return -SIDBG_EFAULT;
+    return n;
 }
 
 void sidbg_trap_release_all(void)
