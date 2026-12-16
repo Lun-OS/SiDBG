@@ -9,6 +9,7 @@
 #include "core/state.h"
 #include "core/defs/errno.h"
 #include "core/defs/state.h"
+#include "ioctl/kcmd.h"
 #include "mem/dma/dma.h"
 #include "mem/text/text.h"
 #include "bp/bp.h"
@@ -66,12 +67,40 @@ static long sidbg_ctl0(const char *ctl_args, char *__user out_msg, int outlen)
     return -SIDBG_ENOSYS;
 }
 
+static int event_name_is(const char *event, const char *want)
+{
+    while (*event && *event == *want) {
+        event++;
+        want++;
+    }
+    return *event == 0 && *want == 0;
+}
+
+/* sidbg_iface event: hands the kernel call entry to the asking module. */
+static long sidbg_event(const char *event, const char *args, void *reserved)
+{
+    struct sidbg_iface_req *req;
+
+    (void)reserved;
+    if (!event || !args || !event_name_is(event, "sidbg_iface"))
+        return 0;
+    req = (struct sidbg_iface_req *)(void *)args;
+    if (req->magic != SIDBG_IFACE_MAGIC || req->abi != SIDBG_IFACE_ABI) {
+        req->status = -SIDBG_EINVAL;
+        return -SIDBG_EINVAL;
+    }
+    req->addr = (uint64_t)(uintptr_t)sidbg_kcmd;
+    req->status = 0;
+    return 1;
+}
+
 static long sidbg_ctl1(void *a1, void *a2, void *a3)
 {
-    (void)a1;
     (void)a2;
     (void)a3;
-    return -SIDBG_ENOSYS;
+    if ((uintptr_t)a1 != (uintptr_t)SIDBG_IFACE_MAGIC)
+        return -SIDBG_ENOSYS;
+    return (long)(uintptr_t)sidbg_kcmd;
 }
 
 static long sidbg_exit(void *reserved)
@@ -90,4 +119,5 @@ static long sidbg_exit(void *reserved)
 KPM_INIT(sidbg_init);
 KPM_CTL0(sidbg_ctl0);
 KPM_CTL1(sidbg_ctl1);
+KPM_EVENT(sidbg_event);
 KPM_EXIT(sidbg_exit);

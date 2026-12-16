@@ -38,6 +38,7 @@ SRCS = SiDBG_main.c \
        ioctl/dispatch.c \
        ioctl/status.c \
        ioctl/mem.c \
+       ioctl/kcmd.c \
        ioctl/bp.c \
        mem/walk/va_params.c \
        mem/walk/walk.c \

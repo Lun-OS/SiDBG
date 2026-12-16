@@ -244,3 +244,43 @@ long sidbg_mem_kva_rw(uint64_t addr, void __user *ubuf, int len,
     vfree(kbuf);
     return total;
 }
+
+long sidbg_mem_rw_k(int pid, uint64_t addr, void *kbuf, int len,
+                    int is_write, int path)
+{
+    sidbg_proc_t proc;
+    long total;
+    int ret;
+
+    if (!g_ready)
+        return -SIDBG_ENODEV;
+    if (len <= 0 || len > SIDBG_MEM_MAX_LEN || !kbuf)
+        return -SIDBG_EINVAL;
+
+    ret = sidbg_proc_acquire(pid, &proc);
+    if (ret < 0)
+        return ret;
+    total = mem_run(proc.pgd, addr, kbuf, len, is_write, path, 1);
+    sidbg_proc_release(&proc);
+    return total;
+}
+
+long sidbg_mem_phys_rw_k(uint64_t phys, void *kbuf, int len,
+                         int is_write, int path)
+{
+    if (!g_ready)
+        return -SIDBG_ENODEV;
+    if (len <= 0 || len > SIDBG_MEM_MAX_LEN || !kbuf)
+        return -SIDBG_EINVAL;
+    return mem_run(0, phys, kbuf, len, is_write, path, 0);
+}
+
+long sidbg_mem_kva_rw_k(uint64_t addr, void *kbuf, int len,
+                        int is_write, int path)
+{
+    if (!g_ready)
+        return -SIDBG_ENODEV;
+    if (len <= 0 || len > SIDBG_MEM_MAX_LEN || !kbuf)
+        return -SIDBG_EINVAL;
+    return kva_run(addr, kbuf, len, is_write, path);
+}

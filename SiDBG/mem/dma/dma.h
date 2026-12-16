@@ -24,6 +24,14 @@ long sidbg_mem_phys_rw(uint64_t phys, void __user *ubuf, int len,
 long sidbg_mem_kva_rw(uint64_t addr, void __user *ubuf, int len,
                       int is_write, int path);
 
+/* Kernel-buffer variants for module callers. */
+long sidbg_mem_rw_k(int pid, uint64_t addr, void *kbuf, int len,
+                    int is_write, int path);
+long sidbg_mem_phys_rw_k(uint64_t phys, void *kbuf, int len,
+                         int is_write, int path);
+long sidbg_mem_kva_rw_k(uint64_t addr, void *kbuf, int len,
+                        int is_write, int path);
+
 /* Return bytes transferred, -1 on failure, -2 when the path is unavailable. */
 int sidbg_map_rw(uint64_t phys, void *kbuf, int len, int is_write, uint8_t attr);
 int sidbg_wb_rw(uint64_t phys, void *kbuf, int len, int is_write);

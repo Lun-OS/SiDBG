@@ -122,6 +122,18 @@ struct sidbg_pte_reply {
     uint32_t level;   /* 0 not mapped, 1 block, 2 leaf */
 };
 
+/* Interface discovery: another module broadcasts the sidbg_iface event with
+ * this request and receives the kernel call entry in addr. */
+#define SIDBG_IFACE_MAGIC 0x53444643u
+#define SIDBG_IFACE_ABI   1u
+
+struct sidbg_iface_req {
+    uint32_t magic;
+    uint32_t abi;
+    uint64_t addr;
+    int64_t  status;
+};
+
 #define SIDBG_O_RDONLY   0
 #define SIDBG_O_CLOEXEC  0x80000
 
