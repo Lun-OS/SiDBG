@@ -40,9 +40,8 @@ static long channel_ioctl(void *file, unsigned int cmd, unsigned long arg)
 
     if (!g_on)
         return -SIDBG_ENODEV;
-    if (current_uid() != 0)
-        return -SIDBG_EPERM;
 
+    /* Fd possession is the capability; issuance is gated at open. */
     sidbg_inflight_inc();
     ret = sidbg_ioctl_dispatch(cmd, arg);
     sidbg_inflight_dec();
