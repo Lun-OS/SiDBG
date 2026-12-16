@@ -4,6 +4,7 @@
 
 #include "ioctl/kcmd.h"
 #include "core/api/uapi.h"
+#include "core/modbus.h"
 #include "core/state.h"
 #include "core/defs/errno.h"
 #include "mem/dma/dma.h"
@@ -132,6 +133,9 @@ long sidbg_kcmd(unsigned int cmd, void *karg)
     int is_write;
     int path;
     int is_phys;
+
+    if (cmd == SIDBG_MOD_CMD_NOTIFY)
+        return sidbg_mod_notify_cmd(karg);
 
     switch (cmd) {
     case SIDBG_IOC_STATUS:

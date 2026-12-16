@@ -123,7 +123,8 @@ struct sidbg_pte_reply {
 };
 
 /* Interface discovery: another module broadcasts the sidbg_iface event with
- * this request and receives the kernel call entry in addr. */
+ * this request and receives the kernel call entry in addr. Deprecated in
+ * favor of the sidbg_mod convention below. */
 #define SIDBG_IFACE_MAGIC 0x53444643u
 #define SIDBG_IFACE_ABI   1u
 
@@ -132,6 +133,23 @@ struct sidbg_iface_req {
     uint32_t abi;
     uint64_t addr;
     int64_t  status;
+};
+
+/* Module load/unload notification: {name, status, addr}, 48 bytes.
+ * status 0: init broadcast; 1: passive reply to 0; 3: unload broadcast.
+ * A module entry takes (cmd, karg); cmd 0x80000000 delivers status 1. */
+#define SIDBG_MOD_NAME_LEN   32
+#define SIDBG_MOD_EVENT      "sidbg_mod"
+#define SIDBG_MOD_CMD_NOTIFY 0x80000000u
+
+#define SIDBG_MOD_ST_INIT    0u
+#define SIDBG_MOD_ST_REPLY   1u
+#define SIDBG_MOD_ST_UNLOAD  3u
+
+struct sidbg_mod_msg {
+    char name[SIDBG_MOD_NAME_LEN];
+    uint32_t status;
+    uint64_t addr;
 };
 
 #define SIDBG_O_RDONLY   0

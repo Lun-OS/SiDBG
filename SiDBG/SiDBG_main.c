@@ -6,9 +6,11 @@
 #include "core/channel.h"
 #include "core/ksyms.h"
 #include "core/log.h"
+#include "core/modbus.h"
 #include "core/state.h"
 #include "core/defs/errno.h"
 #include "core/defs/state.h"
+#include "core/api/uapi.h"
 #include "ioctl/kcmd.h"
 #include "mem/dma/dma.h"
 #include "mem/text/text.h"
@@ -56,6 +58,7 @@ static long sidbg_init(const char *args, const char *event, void *reserved)
 
     sidbg_state_set(SIDBG_STATE_CHANNEL_ON);
     kpm_info("channel up\n");
+    sidbg_mod_announce();
     return 0;
 }
 
@@ -82,7 +85,11 @@ static long sidbg_event(const char *event, const char *args, void *reserved)
     struct sidbg_iface_req *req;
 
     (void)reserved;
-    if (!event || !args || !event_name_is(event, "sidbg_iface"))
+    if (!event || !args)
+        return 0;
+    if (event_name_is(event, SIDBG_MOD_EVENT))
+        return sidbg_mod_event(args);
+    if (!event_name_is(event, "sidbg_iface"))
         return 0;
     req = (struct sidbg_iface_req *)(void *)args;
     if (req->magic != SIDBG_IFACE_MAGIC || req->abi != SIDBG_IFACE_ABI) {
@@ -106,6 +113,7 @@ static long sidbg_ctl1(void *a1, void *a2, void *a3)
 static long sidbg_exit(void *reserved)
 {
     (void)reserved;
+    sidbg_mod_unload();
     sidbg_state_clear(SIDBG_STATE_CHANNEL_ON);
     sidbg_state_clear(SIDBG_STATE_MEM_DMA_OK);
     sidbg_bp_exit();
