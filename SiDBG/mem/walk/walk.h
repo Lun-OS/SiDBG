@@ -14,6 +14,9 @@ uint32_t sidbg_kernel_page_shift(void);
 /* Resolves phys for vaddr through the pgd at pgd_va. 0 on success. */
 int sidbg_walk(uint64_t pgd_va, uint64_t vaddr, uint64_t *out_phys);
 
+/* Resolves phys for a kernel VA through TTBR1. 0 on success. */
+int sidbg_walk_kernel(uint64_t vaddr, uint64_t *out_phys);
+
 typedef struct {
     void *pid;
     void *task;

@@ -109,8 +109,11 @@ long sidbg_ioc_mem(unsigned int cmd, unsigned long arg)
 
         if (sidbg_copy_from_user(&req, (const void __user *)arg, sizeof(req)))
             return -SIDBG_EFAULT;
-        if (req.pid == 0 || req.len == 0)
+        if (req.len == 0)
             return -SIDBG_EINVAL;
+        if (req.pid == 0)
+            return sidbg_mem_kva_rw(req.addr, (void __user *)req.buf,
+                                    (int)req.len, desc.is_write, desc.path);
         if (!sidbg_pgd_offset())
             (void)sidbg_proc_calibrate(arg);
         return sidbg_mem_rw((int)req.pid, req.addr, (void __user *)req.buf,

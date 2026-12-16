@@ -22,6 +22,8 @@ long sidbg_mem_rw(int pid, uint64_t addr, void __user *ubuf, int len,
                   int is_write, int path);
 long sidbg_mem_phys_rw(uint64_t phys, void __user *ubuf, int len,
                        int is_write, int path);
+long sidbg_mem_kva_rw(uint64_t addr, void __user *ubuf, int len,
+                      int is_write, int path);
 
 /* Return bytes transferred, -1 on failure, -2 when the path is unavailable. */
 int sidbg_map_rw(uint64_t phys, void *kbuf, int len, int is_write, uint8_t attr);
