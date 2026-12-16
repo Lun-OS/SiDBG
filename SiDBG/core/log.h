@@ -6,6 +6,7 @@ extern void (*g_sidbg_printk)(const char *fmt, ...);
 
 void kpm_log_init(void);
 void kpm_log_v(const char *fmt, ...);
+uint64_t kpm_now_ns(void);
 
 /* Levelled output, all subject to the shared rate limit window.
  * err: init failure or a feature left disabled.

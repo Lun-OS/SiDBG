@@ -16,6 +16,7 @@
 #include "bp/trace.h"
 #include "bp/bp.h"
 #include "bp/halt.h"
+#include "bp/kfunc.h"
 #include <linux/pid.h>
 #include <linux/vmalloc.h>
 
@@ -508,6 +509,7 @@ void sidbg_bp_exit(void)
     int i;
 
     sidbg_trace_exit();
+    sidbg_kfunc_exit();
     sidbg_out_hook_off();
 
     for (i = 0; i < SIDBG_BP_SLOTS; i++)

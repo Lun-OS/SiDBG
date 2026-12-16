@@ -9,6 +9,7 @@
 #include "bp/bp.h"
 #include "bp/halt.h"
 #include "bp/trace.h"
+#include "bp/kfunc.h"
 
 long sidbg_ioc_bp(unsigned int cmd, unsigned long arg)
 {
@@ -149,6 +150,20 @@ long sidbg_ioc_bp(unsigned int cmd, unsigned long arg)
         if (sidbg_copy_to_user((void __user *)arg, &st, sizeof(st)))
             return -SIDBG_EFAULT;
         return 0;
+    }
+    case SIDBG_IOC_KFUNC_ADD: {
+        struct sidbg_kfunc_req req;
+
+        if (sidbg_copy_from_user(&req, (const void __user *)arg, sizeof(req)))
+            return -SIDBG_EFAULT;
+        return sidbg_kfunc_add(&req);
+    }
+    case SIDBG_IOC_KFUNC_DEL: {
+        struct sidbg_kfunc_idx req;
+
+        if (sidbg_copy_from_user(&req, (const void __user *)arg, sizeof(req)))
+            return -SIDBG_EFAULT;
+        return sidbg_kfunc_del(req.id);
     }
     default:
         return -SIDBG_ENOTTY;

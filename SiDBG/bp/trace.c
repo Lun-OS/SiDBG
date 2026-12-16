@@ -12,6 +12,7 @@
 #include "core/ksyms.h"
 #include "mem/walk/walk.h"
 #include "bp/trace.h"
+#include "bp/kfunc.h"
 
 /* Rings are allocated on first enable and freed when the target count
  * reaches zero; nothing is resident while no task is traced. */
@@ -272,6 +273,8 @@ long sidbg_trace_fetch(const struct sidbg_trace_list_req *req)
     uint32_t n;
 
     step_prune();
+    if (req->kind == SIDBG_TRACE_KIND_KFUNC)
+        return sidbg_kfunc_fetch(req);
 
     if (req->kind == SIDBG_TRACE_KIND_STEP) {
         avail = g_step_fill;
@@ -306,6 +309,8 @@ long sidbg_trace_fetch(const struct sidbg_trace_list_req *req)
 
 void sidbg_trace_clear(const struct sidbg_trace_clear_req *req)
 {
+    if (req->kind == SIDBG_TRACE_KIND_KFUNC || req->kind == 0xffffffffu)
+        sidbg_kfunc_clear();
     if (req->kind == SIDBG_TRACE_KIND_STEP ||
         req->kind == 0xffffffffu) {
         if (g_step_ring)

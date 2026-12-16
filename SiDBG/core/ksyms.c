@@ -43,6 +43,7 @@ void *kf_default_overflow;
 long (*kf_schedule_timeout_interruptible)(long timeout);
 long (*kf_msecs_to_jiffies)(unsigned int m);
 int (*kf_wake_up_process)(void *task);
+int (*kf_task_pid_nr_ns)(void *task, int type, void *ns);
 
 /* The framework headers declare these pointers; the module owns them. */
 typeof(kf_vmap) kf_vmap;
@@ -111,6 +112,8 @@ int sidbg_ksyms_init(void)
     if (!kf_msecs_to_jiffies)
         kf_msecs_to_jiffies = (void *)kallsyms_lookup_name("msecs_to_jiffies");
     kf_wake_up_process = (void *)kallsyms_lookup_name("wake_up_process");
+    kf_task_pid_nr_ns =
+        (void *)kallsyms_lookup_name("__task_pid_nr_ns");
 
     kpm_info("ksyms hbp=%d wide=%d enable=%d twa=%d\n",
             kf_register_user_hw_breakpoint != 0 &&

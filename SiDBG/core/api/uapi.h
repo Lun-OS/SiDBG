@@ -48,6 +48,36 @@
 /* arg is struct sidbg_mem_req; the reply is written to req.buf. */
 #define SIDBG_IOC_PTE_READ       SIDBG_IOC(SIDBG_IOC_RW, 'S', 37, 16)
 
+/* Kernel function trace. */
+#define SIDBG_IOC_KFUNC_ADD      SIDBG_IOC(SIDBG_IOC_RW, 'S', 38, 16)
+#define SIDBG_IOC_KFUNC_DEL      SIDBG_IOC(SIDBG_IOC_RW, 'S', 39, 8)
+
+/* KFUNC_ADD request, 16 bytes; ret is the slot id. pid 0 traces all
+ * tasks, argno is the register argument count (0..6). */
+struct sidbg_kfunc_req {
+    uint64_t addr;
+    uint32_t argno;
+    uint32_t pid;
+};
+
+/* KFUNC_DEL request, 8 bytes. */
+struct sidbg_kfunc_idx {
+    uint32_t id;
+    uint32_t rsvd;
+};
+
+/* KFUNC event, 88 bytes. flags bit0 = exit, bit1 = enter. */
+struct sidbg_trace_kfunc {
+    uint64_t ts;
+    uint64_t func;
+    uint64_t ret;
+    uint64_t args[6];
+    uint32_t id;
+    uint32_t tgid;
+    uint32_t tid;
+    uint32_t flags;
+};
+
 /* Hardware breakpoints. */
 #define SIDBG_IOC_BP_SET         SIDBG_IOC(SIDBG_IOC_RW, 'S', 21, 32)
 #define SIDBG_IOC_BP_CLEAR       SIDBG_IOC(SIDBG_IOC_RW, 'S', 22, 8)
@@ -68,6 +98,7 @@
 
 #define SIDBG_TRACE_KIND_STEP    0
 #define SIDBG_TRACE_KIND_SYSCALL 1
+#define SIDBG_TRACE_KIND_KFUNC   2
 #define SIDBG_TRACE_FLG_EXIT     1
 
 struct sidbg_mem_req {

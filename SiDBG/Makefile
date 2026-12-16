@@ -54,6 +54,7 @@ SRCS = SiDBG_main.c \
        bp/trace.c \
        bp/step.c \
        bp/syscall.c \
+       bp/kfunc.c \
        reboot/reboot.c
 OBJS = $(SRCS:.c=.o)
 

@@ -28,5 +28,6 @@ extern int (*kf_task_work_add)(void *task, void *work, int urgent);
 extern long (*kf_schedule_timeout_interruptible)(long timeout);
 extern long (*kf_msecs_to_jiffies)(unsigned int m);
 extern int (*kf_wake_up_process)(void *task);
+extern int (*kf_task_pid_nr_ns)(void *task, int type, void *ns);
 
 #endif /* SIDBG_KSYMS_H */
