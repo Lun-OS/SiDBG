@@ -135,11 +135,15 @@ long sidbg_ioc_pte(unsigned long arg)
         return -SIDBG_EINVAL;
 
     if (req.pid == 0) {
+        if (req.addr < (~0ULL << sidbg_kernel_va_bits()))
+            return -SIDBG_EINVAL;
         r = sidbg_walk_entry_kernel(req.addr, &rep.entry, &rep.bits,
                                     &rep.level);
     } else {
         sidbg_proc_t proc;
 
+        if (req.addr >= (1ULL << sidbg_user_va_bits()))
+            return -SIDBG_EINVAL;
         if (!sidbg_pgd_offset())
             (void)sidbg_proc_calibrate((uint64_t)arg);
         r = sidbg_proc_acquire((int)req.pid, &proc);
