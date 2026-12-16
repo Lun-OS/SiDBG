@@ -4,10 +4,16 @@
 
 #include "ioctl/kcmd.h"
 #include "core/api/uapi.h"
+#include "core/modbus.h"
 #include "core/state.h"
 #include "core/defs/errno.h"
 #include "mem/dma/dma.h"
 #include "mem/walk/walk.h"
+#include "mem/text/text.h"
+#include "bp/bp.h"
+#include "bp/halt.h"
+#include "bp/trace.h"
+#include "bp/kfunc.h"
 
 /* Maps a memory command to its access mode. 1 on success. */
 static int kcmd_desc(unsigned int cmd, int *is_write, int *path, int *is_phys)
@@ -106,23 +112,104 @@ static long kcmd_pte(struct sidbg_mem_req *req)
     return 0;
 }
 
+/* The payload address may be a user or a kernel address. */
+static long kcmd_text(unsigned int cmd, const struct sidbg_phys_req *req)
+{
+    if (!req || req->rsvd)
+        return -SIDBG_EINVAL;
+    if (cmd == SIDBG_IOC_TEXT_RESTORE)
+        return sidbg_text_restore(req->phys);
+    if (!req->len || !req->buf)
+        return -SIDBG_EINVAL;
+    if (cmd == SIDBG_IOC_TEXT_WRITE_HP)
+        return sidbg_text_hp(req->phys, (const void *)(uintptr_t)req->buf,
+                             (int)req->len);
+    return sidbg_text_bb(req->phys, (const void *)(uintptr_t)req->buf,
+                         (int)req->len);
+}
+
 long sidbg_kcmd(unsigned int cmd, void *karg)
 {
     int is_write;
     int path;
     int is_phys;
 
-    if (cmd == SIDBG_IOC_STATUS) {
+    if (cmd == SIDBG_MOD_CMD_NOTIFY)
+        return sidbg_mod_notify_cmd(karg);
+
+    switch (cmd) {
+    case SIDBG_IOC_STATUS:
         if (!karg)
             return -SIDBG_EINVAL;
         *(uint64_t *)karg = sidbg_state_get();
         return 0;
-    }
-    if (cmd == SIDBG_IOC_PTE_READ) {
+    case SIDBG_IOC_PTE_READ:
         if (!karg)
             return -SIDBG_EINVAL;
         return kcmd_pte((struct sidbg_mem_req *)karg);
+    case SIDBG_IOC_TEXT_WRITE_HP:
+    case SIDBG_IOC_TEXT_WRITE_BB:
+    case SIDBG_IOC_TEXT_RESTORE:
+        return kcmd_text(cmd, karg);
+    case SIDBG_IOC_BP_SET:
+        return karg ? sidbg_bp_set(karg) : -SIDBG_EINVAL;
+    case SIDBG_IOC_BP_CLEAR: {
+        const struct sidbg_bp_idx_req *req = karg;
+
+        return req ? sidbg_bp_clear(req->idx) : -SIDBG_EINVAL;
     }
+    case SIDBG_IOC_BP_LIST:
+        return karg ? sidbg_bp_list(karg) : -SIDBG_EINVAL;
+    case SIDBG_IOC_BP_INFO:
+        return karg ? sidbg_bp_info_out(karg) : -SIDBG_EINVAL;
+    case SIDBG_IOC_BP_LOG_FETCH:
+        return karg ? sidbg_bp_log_fetch(karg) : -SIDBG_EINVAL;
+    case SIDBG_IOC_BP_LOG_CLEAR:
+        sidbg_bp_log_clear();
+        return 0;
+    case SIDBG_IOC_BP_REGMOD_SET:
+        return karg ? sidbg_bp_regmod_set(karg) : -SIDBG_EINVAL;
+    case SIDBG_IOC_TRAP_GET:
+        return karg ? sidbg_trap_get_out(karg) : -SIDBG_EINVAL;
+    case SIDBG_IOC_TRAP_SET: {
+        const struct sidbg_bp_trap_set_req *req = karg;
+
+        if (!req)
+            return -SIDBG_EINVAL;
+        return sidbg_trap_set(req->idx, req->mask, &req->regs);
+    }
+    case SIDBG_IOC_TRAP_RESUME: {
+        const struct sidbg_bp_idx_req *req = karg;
+
+        return req ? sidbg_trap_resume(req->idx, req->flags)
+                   : -SIDBG_EINVAL;
+    }
+    case SIDBG_IOC_TRAP_LIST:
+        return karg ? sidbg_trap_list_out(karg) : -SIDBG_EINVAL;
+    case SIDBG_IOC_TRACE_SET:
+        return karg ? sidbg_trace_set(karg) : -SIDBG_EINVAL;
+    case SIDBG_IOC_TRACE_GET:
+        return karg ? sidbg_trace_fetch(karg) : -SIDBG_EINVAL;
+    case SIDBG_IOC_TRACE_CLEAR:
+        if (!karg)
+            return -SIDBG_EINVAL;
+        sidbg_trace_clear(karg);
+        return 0;
+    case SIDBG_IOC_TRACE_STATE:
+        return karg ? sidbg_trace_state_out(karg) : -SIDBG_EINVAL;
+    case SIDBG_IOC_TRACE_STOP:
+        return karg ? sidbg_trace_stop(karg) : -SIDBG_EINVAL;
+    case SIDBG_IOC_KFUNC_ADD:
+        return karg ? sidbg_kfunc_add(karg) : -SIDBG_EINVAL;
+    case SIDBG_IOC_KFUNC_DEL: {
+        const struct sidbg_kfunc_idx *req = karg;
+
+        return req ? sidbg_kfunc_del(req->id) : -SIDBG_EINVAL;
+    }
+    default:
+        break;
+    }
+
     if (!kcmd_desc(cmd, &is_write, &path, &is_phys))
         return -SIDBG_ENOTTY;
     if (!karg)

@@ -35,6 +35,7 @@ SRCS = SiDBG_main.c \
        core/uaccess.c \
        core/ksyms.c \
        core/channel.c \
+       core/modbus.c \
        ioctl/dispatch.c \
        ioctl/status.c \
        ioctl/mem.c \

@@ -724,8 +724,8 @@ long sidbg_bp_list(const struct sidbg_bp_list_req *req)
         out[n].hit_count = (uint32_t)g_slots[i].hit_count;
         n++;
     }
-    if (n && sidbg_copy_to_user((void __user *)(unsigned long)req->buf, out,
-                                n * sizeof(out[0])))
+    if (n && sidbg_buf_write((void *)(uintptr_t)req->buf, out,
+                             n * sizeof(out[0])))
         return -SIDBG_EFAULT;
     return (long)n;
 }
@@ -738,6 +738,19 @@ long sidbg_bp_info(struct sidbg_bp_info *out)
     out->traps_active = 0;
     out->rsvd = 0;
     out->buf_ptr = 0;
+    return 0;
+}
+
+long sidbg_bp_info_out(void *dst)
+{
+    struct sidbg_bp_info info;
+    long r;
+
+    r = sidbg_bp_info(&info);
+    if (r)
+        return r;
+    if (sidbg_buf_write(dst, &info, sizeof(info)))
+        return -SIDBG_EFAULT;
     return 0;
 }
 
@@ -757,8 +770,8 @@ long sidbg_bp_log_fetch(const struct sidbg_bp_list_req *req)
 
         if (!e->hit_count && !e->pc && !e->addr)
             break;
-        if (sidbg_copy_to_user((void __user *)(unsigned long)(req->buf +
-                               n * sizeof(*e)), e, sizeof(*e)))
+        if (sidbg_buf_write((void *)(uintptr_t)(req->buf +
+                             n * sizeof(*e)), e, sizeof(*e)))
             return -SIDBG_EFAULT;
     }
     return (long)n;

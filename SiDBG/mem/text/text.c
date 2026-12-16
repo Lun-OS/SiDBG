@@ -227,7 +227,7 @@ static uint64_t walk_phys(uint64_t va)
 
 /* ---------- hotpatch path ---------- */
 
-long sidbg_text_hp(uint64_t phys, void __user *ubuf, int len)
+long sidbg_text_hp(uint64_t phys, const void *ubuf, int len)
 {
     uint64_t off = phys & 3;
     uint64_t base_va;
@@ -261,8 +261,8 @@ long sidbg_text_hp(uint64_t phys, void __user *ubuf, int len)
         if (values) kf_vfree(values);
         return -SIDBG_ENOMEM;
     }
-    if (sidbg_copy_from_user(ub, ubuf, (unsigned long)len)) {
-        kpm_dbg("hp user copy failed\n");
+    if (sidbg_buf_read(ub, ubuf, (unsigned long)len)) {
+        kpm_dbg("hp payload copy failed\n");
         kf_vfree(ub); kf_vfree(addrs); kf_vfree(values);
         return -SIDBG_EFAULT;
     }
@@ -389,7 +389,7 @@ static void fill_split_table(void *tbl_va, uint64_t block_desc,
                SIDBG_PTE_VALID | (1ull << 1);
 }
 
-long sidbg_text_bb(uint64_t phys, void __user *ubuf, int len)
+long sidbg_text_bb(uint64_t phys, const void *ubuf, int len)
 {
     uint32_t ps = sidbg_kernel_page_shift();
     uint64_t page = 1ull << ps;
@@ -454,9 +454,9 @@ long sidbg_text_bb(uint64_t phys, void __user *ubuf, int len)
         kf_vfree(shadow_va);
         return -SIDBG_EFAULT;
     }
-    if (sidbg_copy_from_user((char *)shadow_va + off, ubuf,
-                             (unsigned long)len)) {
-        kpm_warn("bb user copy failed\n");
+    if (sidbg_buf_read((char *)shadow_va + off, ubuf,
+                       (unsigned long)len)) {
+        kpm_warn("bb payload copy failed\n");
         kf_vfree(shadow_va);
         return -SIDBG_EFAULT;
     }
@@ -640,12 +640,14 @@ long sidbg_ioc_text(unsigned int cmd, unsigned long arg)
     case SIDBG_IOC_TEXT_WRITE_HP:
         if (req.len == 0)
             return -SIDBG_EINVAL;
-        r = sidbg_text_hp(req.phys, (void __user *)req.buf, (int)req.len);
+        r = sidbg_text_hp(req.phys, (const void *)(uintptr_t)req.buf,
+                          (int)req.len);
         break;
     case SIDBG_IOC_TEXT_WRITE_BB:
         if (req.len == 0)
             return -SIDBG_EINVAL;
-        r = sidbg_text_bb(req.phys, (void __user *)req.buf, (int)req.len);
+        r = sidbg_text_bb(req.phys, (const void *)(uintptr_t)req.buf,
+                          (int)req.len);
         break;
     case SIDBG_IOC_TEXT_RESTORE:
         r = sidbg_text_restore(req.phys);

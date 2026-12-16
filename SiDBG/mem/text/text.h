@@ -5,8 +5,8 @@
 #include <ktypes.h>
 
 /* Return bytes written, or a negative errno. */
-long sidbg_text_hp(uint64_t phys, void __user *ubuf, int len);
-long sidbg_text_bb(uint64_t phys, void __user *ubuf, int len);
+long sidbg_text_hp(uint64_t phys, const void *ubuf, int len);
+long sidbg_text_bb(uint64_t phys, const void *ubuf, int len);
 long sidbg_text_restore(uint64_t phys);
 long sidbg_ioc_text(unsigned int cmd, unsigned long arg);
 void sidbg_text_exit(void);
