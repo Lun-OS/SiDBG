@@ -33,7 +33,7 @@ static void *trace_current(void)
 static void sys_enter_cb(void *data, void *regs, long id)
 {
     void *task = trace_current();
-    struct trace_target *t = trace_sys_find(task);
+    struct trace_sys_target *t = trace_sys_find(task);
     struct sidbg_trace_sys e;
     uint64_t *r = regs;
     uint32_t i;
@@ -52,7 +52,7 @@ static void sys_enter_cb(void *data, void *regs, long id)
 static void sys_exit_cb(void *data, void *regs, long ret)
 {
     void *task = trace_current();
-    struct trace_target *t = trace_sys_find(task);
+    struct trace_sys_target *t = trace_sys_find(task);
     struct sidbg_trace_sys e;
     uint64_t *r = regs;
 

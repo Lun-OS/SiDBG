@@ -42,39 +42,7 @@ static void *trace_current(void)
     return (void *)(uintptr_t)cur;
 }
 
-static void block_zero(void *dst, uint32_t n)
-{
-    uint64_t *d = dst;
-
-    for (; n >= 8; n -= 8)
-        *d++ = 0;
-}
-
-/* Zeroes the event first so an event without FP never exposes the FP
- * tail of an earlier ring occupant. */
-static void step_snapshot(void *regs, uint64_t esr, struct trace_target *t,
-                          struct sidbg_trace_step *e)
-{
-    uint64_t *r = regs;
-    uint16_t flags = 0;
-    uint32_t i;
-
-    block_zero(e, (uint32_t)sizeof(*e));
-    if (r[33] & 0xF)
-        flags |= SIDBG_TRACE_HDR_EL1;
-    if ((t->flags & SIDBG_TRACE_SET_FP) && trace_fpsimd_ok()) {
-        kf_fpsimd_save_state(&e->fp);
-        flags |= SIDBG_TRACE_HDR_FP;
-    }
-    trace_hdr_fill(&e->hdr, trace_current(), sidbg_trace_cpu(), flags,
-                   t->pid);
-    e->esr = esr;
-    for (i = 0; i < 31; i++)
-        e->regs.regs[i] = r[i];
-    e->regs.sp = r[31];
-    e->regs.pc = r[32];
-    e->regs.pstate = r[33];
-}
+static void tif_singlestep_update(int set);
 
 /* Delegate a non-target fault to the saved original handler so that
  * reinstall_suspended_bps, kprobes, ptrace and other step consumers
@@ -94,18 +62,18 @@ static long sidbg_softstep_handler(unsigned long addr, unsigned int esr,
                                    void *regs)
 {
     struct trace_target *t;
-    struct sidbg_trace_step e;
     uint64_t *r = regs;
 
     g_soft_calls++;
     t = trace_step_find(trace_current());
 
     if (t) {
-        step_snapshot(regs, esr, t, &e);
-        trace_step_push(e.hdr.cpu, &e);
         /* The hardware cleared SPSR.SS when taking this step; set it
-         * again so the task keeps stepping after the ERET. */
-        r[33] |= (uint64_t)DBG_SPSR_SS;
+         * again unless the target paused on a full ring. */
+        if (trace_step_event(t, regs, esr))
+            r[33] |= (uint64_t)DBG_SPSR_SS;
+        else
+            tif_singlestep_update(0);
         return 0;
     }
     return softstep_delegate(addr, esr, regs);
@@ -115,14 +83,14 @@ static long sidbg_softstep_handler(unsigned long addr, unsigned int esr,
 static void softstep_replace(uint64_t esr, void *regs)
 {
     struct trace_target *t = trace_step_find(trace_current());
-    struct sidbg_trace_step e;
     uint64_t *r = regs;
     void (*orig)(uint64_t, void *) = g_softstep_backup;
 
     if (t) {
-        step_snapshot(regs, esr, t, &e);
-        trace_step_push(e.hdr.cpu, &e);
-        r[33] |= (uint64_t)DBG_SPSR_SS;
+        if (trace_step_event(t, regs, esr))
+            r[33] |= (uint64_t)DBG_SPSR_SS;
+        else
+            tif_singlestep_update(0);
         return;
     }
     orig(esr, regs);
@@ -188,18 +156,24 @@ static void tif_singlestep_update(int set)
 /* Clear TIF_SINGLESTEP around syscall_trace_exit; restore it after. */
 static void tif_report_before(hook_fargs1_t *fargs, void *udata)
 {
+    struct trace_target *t;
+
     (void)fargs;
     (void)udata;
-    if (!trace_step_find(trace_current()))
+    t = trace_step_find(trace_current());
+    if (!t || trace_step_target_paused(t))
         return;
     tif_singlestep_update(0);
 }
 
 static void tif_report_after(hook_fargs1_t *fargs, void *udata)
 {
+    struct trace_target *t;
+
     (void)fargs;
     (void)udata;
-    if (!trace_step_find(trace_current()))
+    t = trace_step_find(trace_current());
+    if (!t || trace_step_target_paused(t))
         return;
     tif_singlestep_update(1);
 }

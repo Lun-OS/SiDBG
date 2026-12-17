@@ -116,6 +116,55 @@ long sidbg_ioc_bp(unsigned int cmd, unsigned long arg)
     }
     case SIDBG_IOC_TRACE_STATE:
         return sidbg_trace_state_out((void __user *)arg);
+    case SIDBG_IOC_TRACE_SET2: {
+        struct sidbg_trace_set2_req req;
+
+        if (sidbg_copy_from_user(&req, (const void __user *)arg, sizeof(req)))
+            return -SIDBG_EFAULT;
+        return sidbg_trace_set2(&req);
+    }
+    case SIDBG_IOC_TRACE_GET2: {
+        struct sidbg_trace_get2_req req;
+
+        if (sidbg_copy_from_user(&req, (const void __user *)arg, sizeof(req)))
+            return -SIDBG_EFAULT;
+        return sidbg_trace_get2(&req);
+    }
+    case SIDBG_IOC_TRACE_STOP2: {
+        struct sidbg_trace_stop2_req req;
+
+        if (sidbg_copy_from_user(&req, (const void __user *)arg, sizeof(req)))
+            return -SIDBG_EFAULT;
+        return sidbg_trace_stop2(&req);
+    }
+    case SIDBG_IOC_TRACE_STATE2: {
+        struct sidbg_trace_state2_req req;
+
+        if (sidbg_copy_from_user(&req, (const void __user *)arg, sizeof(req)))
+            return -SIDBG_EFAULT;
+        return sidbg_trace_state2(&req);
+    }
+    case SIDBG_IOC_TRACE_RESUME: {
+        struct sidbg_trace_stop2_req req;
+
+        if (sidbg_copy_from_user(&req, (const void __user *)arg, sizeof(req)))
+            return -SIDBG_EFAULT;
+        return sidbg_trace_resume(&req);
+    }
+    case SIDBG_IOC_TRACE_MARK_GET: {
+        struct sidbg_trace_mark_req req;
+
+        if (sidbg_copy_from_user(&req, (const void __user *)arg, sizeof(req)))
+            return -SIDBG_EFAULT;
+        return sidbg_trace_mark_get(&req);
+    }
+    case SIDBG_IOC_TRACE_REAP2: {
+        struct sidbg_trace_stop2_req req;
+
+        if (sidbg_copy_from_user(&req, (const void __user *)arg, sizeof(req)))
+            return -SIDBG_EFAULT;
+        return sidbg_trace_reap2(&req);
+    }
     case SIDBG_IOC_KFUNC_ADD: {
         struct sidbg_kfunc_req req;
 

@@ -84,6 +84,16 @@ struct sidbg_kfunc_idx {
 #define SIDBG_IOC_TRACE_STATE    SIDBG_IOC(SIDBG_IOC_RW, 'S', 35, 112)
 #define SIDBG_IOC_TRACE_STOP     SIDBG_IOC(SIDBG_IOC_RW, 'S', 36, 16)
 
+/* Per-target trace ABI (40-46): independent thread rings with per-target
+ * sequence numbers, optional FP side records, PC ranges and pause/resume. */
+#define SIDBG_IOC_TRACE_SET2     SIDBG_IOC(SIDBG_IOC_RW, 'S', 40, 32)
+#define SIDBG_IOC_TRACE_GET2     SIDBG_IOC(SIDBG_IOC_RW, 'S', 41, 40)
+#define SIDBG_IOC_TRACE_STOP2    SIDBG_IOC(SIDBG_IOC_RW, 'S', 42, 16)
+#define SIDBG_IOC_TRACE_STATE2   SIDBG_IOC(SIDBG_IOC_RW, 'S', 43, 16)
+#define SIDBG_IOC_TRACE_RESUME   SIDBG_IOC(SIDBG_IOC_RW, 'S', 44, 16)
+#define SIDBG_IOC_TRACE_MARK_GET SIDBG_IOC(SIDBG_IOC_RW, 'S', 45, 40)
+#define SIDBG_IOC_TRACE_REAP2    SIDBG_IOC(SIDBG_IOC_RW, 'S', 46, 16)
+
 #define SIDBG_TRACE_KIND_STEP    0
 #define SIDBG_TRACE_KIND_SYSCALL 1
 #define SIDBG_TRACE_KIND_KFUNC   2
@@ -328,6 +338,172 @@ struct sidbg_trace_kfunc {
     uint64_t args[6];
     uint32_t id;
     uint32_t rsvd;
+};
+
+/* ---- per-target trace ABI ---- */
+
+#define SIDBG_TRACE_HDR_RESUMED  (1u << 4)  /* first event after pause */
+
+/* Per-target event header, 40 bytes. tseq is the first word of a ring slot
+ * and is used for torn-read validation. */
+struct sidbg_trace_hdr2 {
+    uint64_t tseq;      /* per-target monotonic, recorded events only, from 1 */
+    uint64_t gseq;      /* global monotonic, recorded events only, from 1 */
+    uint64_t ts;
+    uint32_t tgid;
+    uint32_t tid;
+    uint32_t cpu;
+    uint16_t flags;
+    uint16_t rsvd;
+};
+
+/* Base step event, 320 bytes. */
+struct sidbg_trace_step_base {
+    struct sidbg_trace_hdr2 hdr;
+    uint64_t esr;
+    struct sidbg_bp_regs regs;
+};
+
+/* FP side record, 528 bytes; associated by tseq. */
+struct sidbg_trace_fp_rec {
+    uint64_t tseq;
+    struct sidbg_fpsimd_state fp;
+};
+
+/* Full step event view returned by GET2 mode FULL, 840 bytes. */
+struct sidbg_trace_step_full {
+    struct sidbg_trace_step_base base;
+    struct sidbg_fpsimd_state fp;
+};
+
+/* Trace marker, 56 bytes. */
+#define SIDBG_TRACE_MARK_PAUSE  1u
+#define SIDBG_TRACE_MARK_RESUME 2u
+
+struct sidbg_trace_mark {
+    uint64_t seq;       /* per-target marker sequence, from 1 */
+    uint32_t type;
+    uint32_t cpu;
+    uint64_t ts;
+    uint64_t pc;
+    uint64_t tseq;      /* boundary: next unrecorded tseq at pause, first resumed tseq */
+    uint64_t gseq;
+    uint64_t arg;
+};
+
+struct sidbg_trace_range {
+    uint64_t lo;
+    uint64_t hi;
+};
+
+/* TRACE_SET2 flags. */
+#define SIDBG_TRACE_SET2_FP          (1u << 0)
+#define SIDBG_TRACE_SET2_STOP_FULL   (1u << 1)
+#define SIDBG_TRACE_SET2_AUTO_RESUME (1u << 2)
+#define SIDBG_TRACE_SET2_MAX_RANGES  8u
+
+/* TRACE_SET2 request, 32 bytes. Returns the target id (>= 0). */
+struct sidbg_trace_set2_req {
+    uint32_t kind;       /* SIDBG_TRACE_KIND_STEP */
+    uint32_t flags;
+    uint32_t pid;        /* thread id */
+    uint32_t entries;    /* power of two, 256..8192; 0 = 1024 */
+    uint32_t nr_ranges;
+    uint32_t rsvd;
+    uint64_t ranges;     /* struct sidbg_trace_range array */
+};
+
+/* TRACE_GET2 modes. */
+#define SIDBG_TRACE_GET2_BASE 0u
+#define SIDBG_TRACE_GET2_FULL 1u
+
+/* TRACE_GET2 request, 40 bytes. */
+struct sidbg_trace_get2_req {
+    uint32_t target_id;
+    uint32_t max;
+    uint32_t mode;
+    uint32_t flags;
+    uint64_t buf;
+    uint64_t cursor;
+    uint64_t rsp;        /* optional struct sidbg_trace_get2_rsp */
+};
+
+/* TRACE_GET2 reply, 56 bytes. */
+struct sidbg_trace_get2_rsp {
+    uint32_t count;
+    uint32_t flags;
+    uint64_t next_cursor;
+    uint64_t oldest_tseq;
+    uint64_t newest_tseq;
+    uint64_t gap;
+    uint32_t epoch;
+    uint32_t rsvd;
+    uint64_t filtered;
+};
+
+/* TRACE_STOP2 / TRACE_RESUME / TRACE_REAP2 request, 16 bytes. */
+struct sidbg_trace_stop2_req {
+    uint32_t target_id;
+    uint32_t flags;
+    uint32_t rsvd;
+    uint32_t rsvd2;
+};
+
+/* TRACE_STATE2 request, 16 bytes. */
+struct sidbg_trace_state2_req {
+    uint32_t target_id;
+    uint32_t flags;
+    uint64_t rsp;        /* struct sidbg_trace_state2_rsp */
+};
+
+/* TRACE_STATE2 reply, 168 bytes. */
+struct sidbg_trace_state2_rsp {
+    uint32_t target_id;
+    uint32_t kind;
+    uint32_t pid;
+    uint32_t tgid;
+    uint32_t tid;
+    uint32_t flags;
+    uint32_t entries;
+    uint32_t dead;
+    uint32_t paused_overflow;
+    uint32_t rsvd;
+    uint64_t total;
+    uint64_t oldest_tseq;
+    uint64_t newest_tseq;
+    uint64_t overwritten_total;
+    uint64_t served_tseq;
+    uint64_t unread_lost;
+    uint64_t filtered;
+    uint64_t pause_count;
+    uint64_t resume_count;
+    uint64_t pause_ts;
+    uint64_t pause_pc;
+    uint64_t pause_tseq;
+    uint64_t bytes_base;
+    uint64_t bytes_fp;
+    uint64_t marker_overwritten;
+    uint64_t rsvd2;
+};
+
+/* TRACE_MARK_GET request, 40 bytes. */
+struct sidbg_trace_mark_req {
+    uint32_t target_id;
+    uint32_t max;
+    uint32_t rsvd;
+    uint32_t rsvd2;
+    uint64_t buf;
+    uint64_t cursor;
+    uint64_t rsp;        /* optional struct sidbg_trace_mark_rsp */
+};
+
+/* TRACE_MARK_GET reply, 24 bytes. */
+struct sidbg_trace_mark_rsp {
+    uint32_t count;
+    uint32_t overwritten;
+    uint32_t rsvd;
+    uint32_t rsvd2;
+    uint64_t next_cursor;
 };
 
 /* TRACE_STATE reply, 112 bytes. Ring counters are summed over all cpus.

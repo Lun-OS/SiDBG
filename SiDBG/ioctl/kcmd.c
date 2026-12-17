@@ -199,6 +199,20 @@ long sidbg_kcmd(unsigned int cmd, void *karg)
         return karg ? sidbg_trace_state_out(karg) : -SIDBG_EINVAL;
     case SIDBG_IOC_TRACE_STOP:
         return karg ? sidbg_trace_stop(karg) : -SIDBG_EINVAL;
+    case SIDBG_IOC_TRACE_SET2:
+        return karg ? sidbg_trace_set2(karg) : -SIDBG_EINVAL;
+    case SIDBG_IOC_TRACE_GET2:
+        return karg ? sidbg_trace_get2(karg) : -SIDBG_EINVAL;
+    case SIDBG_IOC_TRACE_STOP2:
+        return karg ? sidbg_trace_stop2(karg) : -SIDBG_EINVAL;
+    case SIDBG_IOC_TRACE_STATE2:
+        return karg ? sidbg_trace_state2(karg) : -SIDBG_EINVAL;
+    case SIDBG_IOC_TRACE_RESUME:
+        return karg ? sidbg_trace_resume(karg) : -SIDBG_EINVAL;
+    case SIDBG_IOC_TRACE_MARK_GET:
+        return karg ? sidbg_trace_mark_get(karg) : -SIDBG_EINVAL;
+    case SIDBG_IOC_TRACE_REAP2:
+        return karg ? sidbg_trace_reap2(karg) : -SIDBG_EINVAL;
     case SIDBG_IOC_KFUNC_ADD:
         return karg ? sidbg_kfunc_add(karg) : -SIDBG_EINVAL;
     case SIDBG_IOC_KFUNC_DEL: {
