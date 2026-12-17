@@ -29,5 +29,11 @@ extern long (*kf_schedule_timeout_interruptible)(long timeout);
 extern long (*kf_msecs_to_jiffies)(unsigned int m);
 extern int (*kf_wake_up_process)(void *task);
 extern int (*kf_task_pid_nr_ns)(void *task, int type, void *ns);
+extern void (*kf_fpsimd_save_state)(void *state);
+extern unsigned long (*kf_raw_spin_lock_irqsave)(void *lock);
+extern void (*kf_raw_spin_unlock_irqrestore)(void *lock, unsigned long flags);
+extern void (*kf_raw_spin_lock)(void *lock);
+extern void (*kf_raw_spin_unlock)(void *lock);
+extern void (*kf_synchronize_rcu)(void);
 
 #endif /* SIDBG_KSYMS_H */

@@ -42,12 +42,32 @@ static void *trace_current(void)
     return (void *)(uintptr_t)cur;
 }
 
-static void step_snapshot(void *regs, uint64_t esr,
+static void block_zero(void *dst, uint32_t n)
+{
+    uint64_t *d = dst;
+
+    for (; n >= 8; n -= 8)
+        *d++ = 0;
+}
+
+/* Zeroes the event first so an event without FP never exposes the FP
+ * tail of an earlier ring occupant. */
+static void step_snapshot(void *regs, uint64_t esr, struct trace_target *t,
                           struct sidbg_trace_step *e)
 {
     uint64_t *r = regs;
+    uint16_t flags = 0;
     uint32_t i;
 
+    block_zero(e, (uint32_t)sizeof(*e));
+    if (r[33] & 0xF)
+        flags |= SIDBG_TRACE_HDR_EL1;
+    if ((t->flags & SIDBG_TRACE_SET_FP) && trace_fpsimd_ok()) {
+        kf_fpsimd_save_state(&e->fp);
+        flags |= SIDBG_TRACE_HDR_FP;
+    }
+    trace_hdr_fill(&e->hdr, trace_current(), sidbg_trace_cpu(), flags,
+                   t->pid);
     e->esr = esr;
     for (i = 0; i < 31; i++)
         e->regs.regs[i] = r[i];
@@ -81,8 +101,8 @@ static long sidbg_softstep_handler(unsigned long addr, unsigned int esr,
     t = trace_step_find(trace_current());
 
     if (t) {
-        step_snapshot(regs, esr, &e);
-        trace_step_push(&e);
+        step_snapshot(regs, esr, t, &e);
+        trace_step_push(e.hdr.cpu, &e);
         /* The hardware cleared SPSR.SS when taking this step; set it
          * again so the task keeps stepping after the ERET. */
         r[33] |= (uint64_t)DBG_SPSR_SS;
@@ -100,8 +120,8 @@ static void softstep_replace(uint64_t esr, void *regs)
     void (*orig)(uint64_t, void *) = g_softstep_backup;
 
     if (t) {
-        step_snapshot(regs, esr, &e);
-        trace_step_push(&e);
+        step_snapshot(regs, esr, t, &e);
+        trace_step_push(e.hdr.cpu, &e);
         r[33] |= (uint64_t)DBG_SPSR_SS;
         return;
     }
