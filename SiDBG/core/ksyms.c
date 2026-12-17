@@ -40,6 +40,12 @@ long (*kf_schedule_timeout_interruptible)(long timeout);
 long (*kf_msecs_to_jiffies)(unsigned int m);
 int (*kf_wake_up_process)(void *task);
 int (*kf_task_pid_nr_ns)(void *task, int type, void *ns);
+void (*kf_fpsimd_save_state)(void *state);
+unsigned long (*kf_raw_spin_lock_irqsave)(void *lock);
+void (*kf_raw_spin_unlock_irqrestore)(void *lock, unsigned long flags);
+void (*kf_raw_spin_lock)(void *lock);
+void (*kf_raw_spin_unlock)(void *lock);
+void (*kf_synchronize_rcu)(void);
 
 /* The framework headers declare these pointers; the module owns them. */
 typeof(kf_vmap) kf_vmap;
@@ -110,6 +116,18 @@ int sidbg_ksyms_init(void)
     kf_wake_up_process = (void *)kallsyms_lookup_name("wake_up_process");
     kf_task_pid_nr_ns =
         (void *)kallsyms_lookup_name("__task_pid_nr_ns");
+    kf_fpsimd_save_state =
+        (void *)kallsyms_lookup_name("fpsimd_save_state");
+    kf_raw_spin_lock_irqsave =
+        (void *)kallsyms_lookup_name("_raw_spin_lock_irqsave");
+    kf_raw_spin_unlock_irqrestore =
+        (void *)kallsyms_lookup_name("_raw_spin_unlock_irqrestore");
+    kf_raw_spin_lock =
+        (void *)kallsyms_lookup_name("_raw_spin_lock");
+    kf_raw_spin_unlock =
+        (void *)kallsyms_lookup_name("_raw_spin_unlock");
+    kf_synchronize_rcu =
+        (void *)kallsyms_lookup_name("synchronize_rcu");
 
     kpm_dbg("ksyms hbp=%d wide=%d enable=%d twa=%d\n",
             kf_register_user_hw_breakpoint != 0 &&
@@ -124,6 +142,11 @@ int sidbg_ksyms_init(void)
             kf_filp_open != 0 && kf_kernel_read != 0,
             kf_find_get_pid != 0 && kf_get_pid_task != 0 && kf_put_pid != 0,
             kf_get_task_mm != 0 && kf_mmput != 0);
+
+    kpm_dbg("ksyms fpsimd=%d spin=%d rcu=%d\n",
+            kf_fpsimd_save_state != 0,
+            kf_raw_spin_lock_irqsave != 0 && kf_raw_spin_unlock_irqrestore != 0,
+            kf_synchronize_rcu != 0);
 
     if (!kf_vmalloc || !kf_vfree) {
         kpm_err("vmalloc symbols missing\n");

@@ -66,18 +66,6 @@ struct sidbg_kfunc_idx {
     uint32_t rsvd;
 };
 
-/* KFUNC event, 88 bytes. flags bit0 = exit, bit1 = enter. */
-struct sidbg_trace_kfunc {
-    uint64_t ts;
-    uint64_t func;
-    uint64_t ret;
-    uint64_t args[6];
-    uint32_t id;
-    uint32_t tgid;
-    uint32_t tid;
-    uint32_t flags;
-};
-
 /* Hardware breakpoints. */
 #define SIDBG_IOC_BP_SET         SIDBG_IOC(SIDBG_IOC_RW, 'S', 21, 32)
 #define SIDBG_IOC_BP_CLEAR       SIDBG_IOC(SIDBG_IOC_RW, 'S', 22, 8)
@@ -90,16 +78,35 @@ struct sidbg_trace_kfunc {
 #define SIDBG_IOC_TRAP_SET       SIDBG_IOC(SIDBG_IOC_RW, 'S', 29, 288)
 #define SIDBG_IOC_TRAP_RESUME    SIDBG_IOC(SIDBG_IOC_RW, 'S', 30, 8)
 #define SIDBG_IOC_TRAP_LIST      SIDBG_IOC(SIDBG_IOC_RW, 'S', 31, 16)
-#define SIDBG_IOC_TRACE_SET      SIDBG_IOC(SIDBG_IOC_RW, 'S', 32, 8)
-#define SIDBG_IOC_TRACE_GET      SIDBG_IOC(SIDBG_IOC_RW, 'S', 33, 16)
+#define SIDBG_IOC_TRACE_SET      SIDBG_IOC(SIDBG_IOC_RW, 'S', 32, 16)
+#define SIDBG_IOC_TRACE_GET      SIDBG_IOC(SIDBG_IOC_RW, 'S', 33, 32)
 #define SIDBG_IOC_TRACE_CLEAR    SIDBG_IOC(SIDBG_IOC_RW, 'S', 34, 8)
-#define SIDBG_IOC_TRACE_STATE    SIDBG_IOC(SIDBG_IOC_RW, 'S', 35, 64)
-#define SIDBG_IOC_TRACE_STOP     SIDBG_IOC(SIDBG_IOC_RW, 'S', 36, 8)
+#define SIDBG_IOC_TRACE_STATE    SIDBG_IOC(SIDBG_IOC_RW, 'S', 35, 112)
+#define SIDBG_IOC_TRACE_STOP     SIDBG_IOC(SIDBG_IOC_RW, 'S', 36, 16)
 
 #define SIDBG_TRACE_KIND_STEP    0
 #define SIDBG_TRACE_KIND_SYSCALL 1
 #define SIDBG_TRACE_KIND_KFUNC   2
-#define SIDBG_TRACE_FLG_EXIT     1
+
+/* Event header flags. */
+#define SIDBG_TRACE_HDR_EXIT     (1u << 0)  /* syscall exit */
+#define SIDBG_TRACE_HDR_ENTER    (1u << 1)  /* kfunc enter */
+#define SIDBG_TRACE_HDR_EL1      (1u << 2)  /* event taken in kernel mode */
+#define SIDBG_TRACE_HDR_FP       (1u << 3)  /* fp tail captured and valid */
+
+/* TRACE_SET flags. */
+#define SIDBG_TRACE_SET_FP       (1u << 0)
+
+/* Common header of every trace event, 32 bytes. */
+struct sidbg_trace_hdr {
+    uint64_t seq;      /* global monotonic; 0 invalid, gaps mean lost events */
+    uint64_t ts;       /* ktime from the arch counter */
+    uint32_t tgid;
+    uint32_t tid;
+    uint32_t cpu;
+    uint16_t flags;
+    uint16_t rsvd;
+};
 
 struct sidbg_mem_req {
     uint32_t pid;         /* >0: process address space; 0: kernel VA */
@@ -262,55 +269,85 @@ struct sidbg_bp_trap_info {
     uint64_t hit_count;
 };
 
-/* TRACE_SET / TRACE_STOP request, 8 bytes: kind and pid. Step mode
- * resolves its kernel symbols inside the module. */
+/* TRACE_SET / TRACE_STOP request, 16 bytes: kind, pid and flags. Step
+ * mode resolves its kernel symbols inside the module. */
 struct sidbg_trace_set_req {
     uint32_t kind;
     uint32_t pid;
+    uint32_t flags;   /* SIDBG_TRACE_SET_FP */
+    uint32_t rsvd;
 };
 
-/* TRACE_CLEAR request, 8 bytes. kind = 0xffffffff clears both rings. */
+/* TRACE_CLEAR request, 8 bytes. kind = 0xffffffff clears all rings. */
 struct sidbg_trace_clear_req {
     uint32_t kind;
     uint32_t rsvd;
 };
 
-/* TRACE_GET request, 16 bytes. */
+/* TRACE_GET request, 32 bytes. cursor is the last consumed hdr.seq; 0
+ * starts from the oldest retained event. */
 struct sidbg_trace_list_req {
     uint32_t max;
     uint32_t kind;
     uint64_t buf;
+    uint64_t cursor;
+    uint64_t rsvd;
 };
 
-/* Step trace ring entry, 288 bytes. */
+/* FP/SIMD state, 520 bytes; layout matches the kernel user_fpsimd_state. */
+struct sidbg_fpsimd_state {
+    uint64_t vregs[32][2];
+    uint32_t fpsr;
+    uint32_t fpcr;
+};
+
+/* Step trace event, 832 bytes. The fp tail is zeroed unless hdr.flags
+ * has SIDBG_TRACE_HDR_FP. */
 struct sidbg_trace_step {
+    struct sidbg_trace_hdr hdr;
     uint64_t esr;
     struct sidbg_bp_regs regs;
+    struct sidbg_fpsimd_state fp;
 };
 
-/* Syscall trace ring entry, 80 bytes. regs holds x0-x7 at entry; at exit
- * regs[0] holds the return value. */
+/* Syscall trace event, 112 bytes. regs holds x0-x7 at entry; at exit
+ * regs[0] holds the return value and hdr.flags has SIDBG_TRACE_HDR_EXIT. */
 struct sidbg_trace_sys {
+    struct sidbg_trace_hdr hdr;
     uint32_t nr;
-    uint32_t pid;
-    uint32_t flags;
     uint32_t rsvd;
     int64_t ret;
     uint64_t regs[8];
 };
 
-/* TRACE_STATE reply, 64 bytes. The diag fields carry one live sample
- * captured at trace enable: thread flags, the task stack pointer, and
- * two candidates of the saved pstate from the kernel stack top. */
+/* KFUNC event, 104 bytes. hdr.flags bit0 = exit, bit1 = enter. */
+struct sidbg_trace_kfunc {
+    struct sidbg_trace_hdr hdr;
+    uint64_t func;
+    uint64_t ret;
+    uint64_t args[6];
+    uint32_t id;
+    uint32_t rsvd;
+};
+
+/* TRACE_STATE reply, 112 bytes. Ring counters are summed over all cpus.
+ * The diag fields carry one live sample captured at trace enable: thread
+ * flags, the task stack pointer, and the saved pstate candidate. */
 struct sidbg_trace_state {
     int32_t  step_support;
     int32_t  sys_support;
     uint32_t step_targets;
     uint32_t sys_targets;
-    uint32_t step_dropped;
-    uint32_t sys_dropped;
+    uint32_t nr_cpus;
+    uint32_t step_entries;
+    uint32_t sys_entries;
+    uint32_t rsvd;
+    uint64_t step_dropped;
+    uint64_t sys_dropped;
     uint64_t step_count;
     uint64_t sys_count;
+    uint64_t kfunc_dropped;
+    uint64_t kfunc_count;
     uint64_t diag_tif;
     uint64_t diag_stack;
     uint64_t diag_pstate;

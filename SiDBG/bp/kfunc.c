@@ -10,6 +10,7 @@
 #include "core/uaccess.h"
 #include "core/defs/errno.h"
 #include "bp/kfunc.h"
+#include "bp/trace.h"
 #include "mem/walk/walk.h"
 
 #define SIDBG_KFUNC_SLOTS    8
@@ -25,19 +26,6 @@ struct kfunc_slot {
 };
 
 static struct kfunc_slot g_slots[SIDBG_KFUNC_SLOTS];
-static struct sidbg_trace_kfunc *g_ring;
-static uint32_t g_head;
-static uint32_t g_fill;
-static uint32_t g_dropped;
-
-static void block_copy(void *dst, const void *src, uint32_t n)
-{
-    uint64_t *d = dst;
-    const uint64_t *s = src;
-
-    for (; n >= 8; n -= 8)
-        *d++ = *s++;
-}
 
 static void block_zero(void *dst, uint32_t n)
 {
@@ -62,18 +50,6 @@ static int kfunc_nr(void *task, int type)
     return kf_task_pid_nr_ns(task, type, 0);
 }
 
-static void kfunc_push(const struct sidbg_trace_kfunc *e)
-{
-    if (!g_ring) {
-        g_dropped++;
-        return;
-    }
-    block_copy(&g_ring[g_head], e, sizeof(*e));
-    g_head = (g_head + 1) % SIDBG_KFUNC_ENTRIES;
-    if (g_fill < SIDBG_KFUNC_ENTRIES)
-        g_fill++;
-}
-
 static int slot_any_used(void)
 {
     int i;
@@ -82,16 +58,6 @@ static int slot_any_used(void)
         if (g_slots[i].used)
             return 1;
     return 0;
-}
-
-static void kfunc_ring_drop(void)
-{
-    if (g_ring)
-        kf_vfree(g_ring);
-    g_ring = 0;
-    g_head = 0;
-    g_fill = 0;
-    g_dropped = 0;
 }
 
 static void kfunc_before(hook_fargs8_t *fa, void *udata)
@@ -112,15 +78,13 @@ static void kfunc_before(hook_fargs8_t *fa, void *udata)
         return;
 
     block_zero(&e, sizeof(e));
-    e.ts = kpm_now_ns();
+    trace_hdr_fill(&e.hdr, task, sidbg_trace_cpu(), SIDBG_TRACE_HDR_ENTER,
+                   s->pid);
     e.func = s->addr;
     e.id = id;
-    e.flags = 2;
-    e.tgid = (uint32_t)kfunc_nr(task, SIDBG_PIDTYPE_TGID);
-    e.tid = (uint32_t)kfunc_nr(task, SIDBG_PIDTYPE_PID);
     for (i = 0; i < s->argno && i < 6; i++)
         e.args[i] = fa->args[i];
-    kfunc_push(&e);
+    trace_kfunc_push(&e);
 }
 
 static void kfunc_after(hook_fargs8_t *fa, void *udata)
@@ -140,14 +104,12 @@ static void kfunc_after(hook_fargs8_t *fa, void *udata)
         return;
 
     block_zero(&e, sizeof(e));
-    e.ts = kpm_now_ns();
+    trace_hdr_fill(&e.hdr, task, sidbg_trace_cpu(), SIDBG_TRACE_HDR_EXIT,
+                   s->pid);
     e.func = s->addr;
     e.id = id;
-    e.flags = 1;
-    e.tgid = (uint32_t)kfunc_nr(task, SIDBG_PIDTYPE_TGID);
-    e.tid = (uint32_t)kfunc_nr(task, SIDBG_PIDTYPE_PID);
     e.ret = fa->ret;
-    kfunc_push(&e);
+    trace_kfunc_push(&e);
 }
 
 long sidbg_kfunc_add(const struct sidbg_kfunc_req *req)
@@ -172,15 +134,10 @@ long sidbg_kfunc_add(const struct sidbg_kfunc_req *req)
     if (id < 0)
         return -SIDBG_ENOMEM;
 
-    if (!g_ring) {
-        g_ring = kf_vmalloc(SIDBG_KFUNC_ENTRIES * sizeof(*g_ring));
-        if (!g_ring)
-            return -SIDBG_ENOMEM;
-        block_zero(g_ring, SIDBG_KFUNC_ENTRIES * (uint32_t)sizeof(*g_ring));
-        g_head = 0;
-        g_fill = 0;
-        g_dropped = 0;
-    }
+    if (!trace_lock_ok())
+        return -SIDBG_ENODEV;
+    if (trace_kfunc_ring_alloc() != 0)
+        return -SIDBG_ENOMEM;
 
     block_zero(&g_slots[id], sizeof(g_slots[id]));
     g_slots[id].used = 1;
@@ -193,7 +150,7 @@ long sidbg_kfunc_add(const struct sidbg_kfunc_req *req)
     if (err != HOOK_NO_ERR) {
         block_zero(&g_slots[id], sizeof(g_slots[id]));
         if (!slot_any_used())
-            kfunc_ring_drop();
+            trace_kfunc_ring_free();
         return -SIDBG_ENODEV;
     }
     return id;
@@ -208,38 +165,18 @@ long sidbg_kfunc_del(uint32_t id)
                 kfunc_after);
     block_zero(&g_slots[id], sizeof(g_slots[id]));
     if (!slot_any_used())
-        kfunc_ring_drop();
+        trace_kfunc_ring_free();
     return 0;
 }
 
 long sidbg_kfunc_fetch(const struct sidbg_trace_list_req *req)
 {
-    uint32_t n;
-
-    if (req->max > SIDBG_KFUNC_ENTRIES)
-        return -SIDBG_EINVAL;
-    if (!g_ring)
-        return 0;
-
-    for (n = 0; n < req->max && n < g_fill; n++) {
-        uint32_t pos = (g_head + SIDBG_KFUNC_ENTRIES - 1 - n)
-                       % SIDBG_KFUNC_ENTRIES;
-
-        if (sidbg_buf_write((void *)(uintptr_t)(req->buf +
-                             n * sizeof(*g_ring)), &g_ring[pos],
-                             sizeof(*g_ring)))
-            return -SIDBG_EFAULT;
-    }
-    return (long)n;
+    return trace_kfunc_fetch(req);
 }
 
 void sidbg_kfunc_clear(void)
 {
-    if (g_ring)
-        block_zero(g_ring, SIDBG_KFUNC_ENTRIES * (uint32_t)sizeof(*g_ring));
-    g_head = 0;
-    g_fill = 0;
-    g_dropped = 0;
+    trace_kfunc_clear();
 }
 
 void sidbg_kfunc_exit(void)
