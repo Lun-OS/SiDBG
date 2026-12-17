@@ -4,6 +4,7 @@
 #include <kpmodule.h>
 
 #include "core/channel.h"
+#include "core/extcmd.h"
 #include "core/ksyms.h"
 #include "core/log.h"
 #include "core/modbus.h"
@@ -120,6 +121,7 @@ static long sidbg_exit(void *reserved)
     sidbg_text_exit();
     sidbg_reboot_exit();
     sidbg_channel_off();
+    sidbg_ext_clear();
     kpm_info("channel down\n");
     return 0;
 }

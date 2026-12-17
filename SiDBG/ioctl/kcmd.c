@@ -4,6 +4,7 @@
 
 #include "ioctl/kcmd.h"
 #include "core/api/uapi.h"
+#include "core/extcmd.h"
 #include "core/modbus.h"
 #include "core/state.h"
 #include "core/defs/errno.h"
@@ -136,6 +137,10 @@ long sidbg_kcmd(unsigned int cmd, void *karg)
 
     if (cmd == SIDBG_MOD_CMD_NOTIFY)
         return sidbg_mod_notify_cmd(karg);
+    if (cmd == SIDBG_MOD_CMD_EXT_REG)
+        return karg ? sidbg_ext_register(karg) : -SIDBG_EINVAL;
+    if (cmd == SIDBG_MOD_CMD_EXT_UNREG)
+        return karg ? sidbg_ext_unregister(karg) : -SIDBG_EINVAL;
 
     switch (cmd) {
     case SIDBG_IOC_STATUS:

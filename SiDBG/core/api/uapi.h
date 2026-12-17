@@ -19,6 +19,10 @@
     (((dir) << SIDBG_IOC_DIRSHIFT) | ((type) << SIDBG_IOC_TYPESHIFT) |  \
      ((nr) << SIDBG_IOC_NRSHIFT) | ((size) << SIDBG_IOC_SIZESHIFT))
 
+#define SIDBG_IOC_NR(cmd)   (((cmd) >> SIDBG_IOC_NRSHIFT) & 0xffu)
+#define SIDBG_IOC_TYPE(cmd) (((cmd) >> SIDBG_IOC_TYPESHIFT) & 0xffu)
+#define SIDBG_IOC_SIZE(cmd) (((cmd) >> SIDBG_IOC_SIZESHIFT) & 0x3fffu)
+
 /* arg is a uint64_t state bitmap. */
 #define SIDBG_IOC_STATUS         SIDBG_IOC(SIDBG_IOC_RW, 'S', 1, 8)
 
@@ -167,6 +171,46 @@ struct sidbg_mod_msg {
     char name[SIDBG_MOD_NAME_LEN];
     uint32_t status;
     uint64_t addr;
+};
+
+/* Submodule command registration: type 'S', nr 0x80..0xff.
+ * User ioctls in this range are forwarded to the registered handler. */
+#define SIDBG_IOC_EXT_NR_MIN 0x80u
+#define SIDBG_IOC_EXT_NR_MAX 0xffu
+#define SIDBG_IOC_EXT(nr, size) \
+    SIDBG_IOC(SIDBG_IOC_RW, 'S', (nr), (size))
+
+#define SIDBG_MOD_CMD_EXT_REG   0x80000001u
+#define SIDBG_MOD_CMD_EXT_UNREG 0x80000002u
+#define SIDBG_EXT_MAGIC         0x53444558u
+#define SIDBG_EXT_ABI           1u
+
+typedef long (*sidbg_ext_cmd_fn)(uint32_t cmd, unsigned long arg);
+
+/* EXT_REG request, 72 bytes. module_addr matches the sidbg_mod peer entry;
+ * handler runs in the ioctl caller's context and receives the raw arg. */
+struct sidbg_ext_cmd_reg {
+    uint32_t magic;
+    uint32_t abi;
+    char name[SIDBG_MOD_NAME_LEN];
+    uint64_t module_addr;
+    uint64_t handler;
+    uint32_t lo;
+    uint32_t hi;
+    uint32_t flags;
+    int32_t status;
+};
+
+/* EXT_UNREG request, 64 bytes. lo = hi = 0 removes all ranges of the owner. */
+struct sidbg_ext_cmd_unreg {
+    uint32_t magic;
+    uint32_t abi;
+    char name[SIDBG_MOD_NAME_LEN];
+    uint64_t module_addr;
+    uint32_t lo;
+    uint32_t hi;
+    uint32_t flags;
+    int32_t status;
 };
 
 #define SIDBG_O_RDONLY   0

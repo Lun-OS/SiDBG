@@ -4,6 +4,7 @@
 
 #include "ioctl/dispatch.h"
 #include "core/api/uapi.h"
+#include "core/extcmd.h"
 #include "bp/bp.h"
 #include "bp/halt.h"
 
@@ -13,6 +14,8 @@ long sidbg_ioctl_dispatch(unsigned int cmd, unsigned long arg)
 {
     unsigned int nr = cmd & 0xffu;
 
+    if (SIDBG_IOC_TYPE(cmd) == 'S' && nr >= SIDBG_IOC_EXT_NR_MIN)
+        return sidbg_ext_dispatch(cmd, arg);
     if (cmd == SIDBG_IOC_STATUS)
         return sidbg_ioc_status(arg);
     if (cmd == SIDBG_IOC_PTE_READ)

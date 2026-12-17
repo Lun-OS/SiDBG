@@ -4,6 +4,7 @@
 
 #include "core/modbus.h"
 #include "core/api/uapi.h"
+#include "core/extcmd.h"
 #include "core/log.h"
 #include "core/defs/errno.h"
 #include "ioctl/kcmd.h"
@@ -108,6 +109,7 @@ static int peer_put(const char *name, uint64_t addr)
     int idx;
     int i;
     int changed = 0;
+    uint64_t old_addr = 0;
 
     table_lock();
     idx = peer_seek(name);
@@ -120,6 +122,7 @@ static int peer_put(const char *name, uint64_t addr)
         }
     } else if (g_peers[idx].addr != addr) {
         changed = 1;
+        old_addr = g_peers[idx].addr;
     }
     if (idx < 0) {
         table_unlock();
@@ -132,8 +135,10 @@ static int peer_put(const char *name, uint64_t addr)
     }
     g_peers[idx].addr = addr;
     table_unlock();
-    if (changed)
+    if (changed) {
         kpm_warn("mod: peer %s address changed\n", name);
+        sidbg_ext_module_gone(name, old_addr);
+    }
     return 0;
 }
 
@@ -146,6 +151,7 @@ static void peer_del(const char *name, uint64_t addr)
     if (idx >= 0 && g_peers[idx].addr == addr)
         g_peers[idx].used = 0;
     table_unlock();
+    sidbg_ext_module_gone(name, addr);
 }
 
 int sidbg_mod_peer_get(const char *name, uint64_t *addr)

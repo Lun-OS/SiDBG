@@ -37,6 +37,7 @@ void *kf_tp_sched_exit;
 int (*kf_task_work_add)(void *task, void *work, int urgent);
 void *kf_default_overflow;
 long (*kf_schedule_timeout_interruptible)(long timeout);
+long (*kf_schedule_timeout_uninterruptible)(long timeout);
 long (*kf_msecs_to_jiffies)(unsigned int m);
 int (*kf_wake_up_process)(void *task);
 int (*kf_task_pid_nr_ns)(void *task, int type, void *ns);
@@ -110,6 +111,8 @@ int sidbg_ksyms_init(void)
         (void *)kallsyms_lookup_name("perf_event_output_forward");
     kf_schedule_timeout_interruptible =
         (void *)kallsyms_lookup_name("schedule_timeout_interruptible");
+    kf_schedule_timeout_uninterruptible =
+        (void *)kallsyms_lookup_name("schedule_timeout_uninterruptible");
     kf_msecs_to_jiffies = (void *)kallsyms_lookup_name("__msecs_to_jiffies");
     if (!kf_msecs_to_jiffies)
         kf_msecs_to_jiffies = (void *)kallsyms_lookup_name("msecs_to_jiffies");
