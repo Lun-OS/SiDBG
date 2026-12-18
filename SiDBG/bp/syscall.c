@@ -84,6 +84,7 @@ int trace_sys_probe_on(void)
     rc = kf_tracepoint_probe_register(kf_tp_sys_exit, sys_exit_cb, 0);
     if (rc != 0) {
         kf_tracepoint_probe_unregister(kf_tp_sys_enter, sys_enter_cb, 0);
+        sidbg_tracepoint_sync_unregister();
         return -SIDBG_ENODEV;
     }
     g_sys_probes_on = 1;
@@ -96,5 +97,6 @@ void trace_sys_probe_off(void)
         return;
     kf_tracepoint_probe_unregister(kf_tp_sys_enter, sys_enter_cb, 0);
     kf_tracepoint_probe_unregister(kf_tp_sys_exit, sys_exit_cb, 0);
+    sidbg_tracepoint_sync_unregister();
     g_sys_probes_on = 0;
 }

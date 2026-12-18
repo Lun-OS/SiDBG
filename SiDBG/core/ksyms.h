@@ -23,6 +23,11 @@ extern int (*kf_tracepoint_probe_unregister)(void *tp, void *cb, void *data);
 extern void *kf_tp_sys_enter;
 extern void *kf_tp_sys_exit;
 extern void *kf_tp_sched_exit;
+extern void *kf_tp_sched_fork;
+extern void *kf_vm_mmap_pgoff;
+extern char *(*kf_d_path)(const void *path, char *buf, int buflen);
+extern char *(*kf_dentry_path_raw)(const void *dentry, char *buf, int buflen);
+extern void (*kf_user_fastforward_single_step)(void *task);
 extern void *kf_default_overflow;
 extern int (*kf_task_work_add)(void *task, void *work, int urgent);
 extern long (*kf_schedule_timeout_interruptible)(long timeout);
@@ -36,5 +41,9 @@ extern void (*kf_raw_spin_unlock_irqrestore)(void *lock, unsigned long flags);
 extern void (*kf_raw_spin_lock)(void *lock);
 extern void (*kf_raw_spin_unlock)(void *lock);
 extern void (*kf_synchronize_rcu)(void);
+extern void (*kf_synchronize_srcu)(void *ssp);
+extern void (*kf_synchronize_sched)(void);
+extern void (*kf_synchronize_rcu_tasks_trace)(void);
+extern void *kf_tracepoint_srcu;
 
 #endif /* SIDBG_KSYMS_H */

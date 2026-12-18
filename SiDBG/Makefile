@@ -55,6 +55,7 @@ SRCS = SiDBG_main.c \
        bp/bp.c \
        bp/halt.c \
        bp/trace.c \
+       bp/arm.c \
        bp/step.c \
        bp/syscall.c \
        bp/kfunc.c \

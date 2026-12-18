@@ -13,11 +13,14 @@
 #include "core/ksyms.h"
 #include "mem/walk/walk.h"
 #include "bp/trace.h"
+#include "bp/arm.h"
 #include "bp/kfunc.h"
 
 #define SIDBG_PIDTYPE_PID   0
 #define SIDBG_PIDTYPE_TGID  1
 #define TRACE_HASH_BUCKETS  256
+
+extern uint32_t kver;
 
 /* syscall and kfunc events use per-cpu rings; step targets own a base
  * ring and an optional FP side ring. */
@@ -55,6 +58,8 @@ static struct trace_target *g_buckets[TRACE_HASH_BUCKETS];
 static uint32_t g_next_target_id = 1;
 static uint64_t g_bytes_used;
 static uint32_t g_tbl_lock;
+
+static void *trace_task(uint32_t pid);
 
 static struct trace_sys_target g_sys_targets[SIDBG_TRACE_TARGETS];
 static uint32_t g_sys_targets_n;
@@ -202,6 +207,46 @@ int trace_fpsimd_ok(void)
     return g_fp_ok;
 }
 
+static int trace_fp_capture_ok(struct trace_target *t)
+{
+    uint32_t maj;
+    uint32_t min;
+    uint32_t bit;
+    uint64_t flags;
+
+    if (!t || !t->task || !trace_fpsimd_ok())
+        return 0;
+    if (trace_step_is_replace_mode())
+        return 0;
+    maj = (kver >> 16) & 0xff;
+    min = (kver >> 8) & 0xff;
+    bit = (maj > 6 || (maj == 6 && min >= 18)) ? 4u : 3u;
+    flags = *(uint64_t *)(uintptr_t)t->task;
+    if (flags & (1ULL << bit))
+        return 0;
+    return 1;
+}
+
+void sidbg_tracepoint_sync_unregister(void)
+{
+    uint32_t maj = (kver >> 16) & 0xff;
+    uint32_t min = (kver >> 8) & 0xff;
+
+    if (maj > 6 || (maj == 6 && min >= 18)) {
+        if (kf_synchronize_rcu_tasks_trace)
+            kf_synchronize_rcu_tasks_trace();
+        if (kf_synchronize_rcu)
+            kf_synchronize_rcu();
+        return;
+    }
+    if (kf_synchronize_srcu && kf_tracepoint_srcu)
+        kf_synchronize_srcu(kf_tracepoint_srcu);
+    if ((maj < 5 || (maj == 5 && min < 4)) && kf_synchronize_sched)
+        kf_synchronize_sched();
+    else if (kf_synchronize_rcu)
+        kf_synchronize_rcu();
+}
+
 /* Serializes ioctl-side structural changes and fetch. Callers may sleep
  * while holding it. */
 static int ctrl_lock(void)
@@ -344,14 +389,6 @@ static int trace_pid_nr(void *task, int type)
     if (!kf_task_pid_nr_ns || !task)
         return 0;
     return kf_task_pid_nr_ns(task, type, 0);
-}
-
-static void *trace_current_task(void)
-{
-    uint64_t cur;
-
-    asm volatile("mrs %0, sp_el0" : "=r"(cur));
-    return (void *)(uintptr_t)cur;
 }
 
 void trace_hdr_fill(struct sidbg_trace_hdr *h, void *task, uint32_t cpu,
@@ -765,22 +802,17 @@ static uint32_t task_hash(void *task)
            (TRACE_HASH_BUCKETS - 1);
 }
 
-static void target_hash_insert(struct trace_target *t)
+static void target_hash_insert_locked(struct trace_target *t)
 {
-    unsigned long lf = 0;
-    int lm = raw_lock(&g_tbl_lock, &lf);
     uint32_t b = task_hash(t->task);
 
     t->hnext = g_buckets[b];
     asm volatile("dmb ish" ::: "memory");
     g_buckets[b] = t;
-    raw_unlock(&g_tbl_lock, lf, lm);
 }
 
-static void target_hash_remove(struct trace_target *t)
+static void target_hash_remove_locked(struct trace_target *t)
 {
-    unsigned long lf = 0;
-    int lm = raw_lock(&g_tbl_lock, &lf);
     uint32_t b = task_hash(t->task);
     struct trace_target **pp = &g_buckets[b];
 
@@ -793,6 +825,14 @@ static void target_hash_remove(struct trace_target *t)
         }
         pp = &(*pp)->hnext;
     }
+}
+
+static void target_hash_remove(struct trace_target *t)
+{
+    unsigned long lf = 0;
+    int lm = raw_lock(&g_tbl_lock, &lf);
+
+    target_hash_remove_locked(t);
     raw_unlock(&g_tbl_lock, lf, lm);
 }
 
@@ -866,34 +906,59 @@ static void mark_push(struct trace_target *t, uint32_t type, uint64_t ts,
         t->mark_overwritten = seq - SIDBG_TRACE_MARKS;
 }
 
-static struct trace_target *target_alloc(void *task, uint32_t pid,
-                                         uint32_t flags, uint32_t entries,
-                                         const struct sidbg_trace_range *ranges,
-                                         uint32_t nr_ranges)
+static uint32_t target_block_bytes(uint32_t entries, uint32_t flags)
 {
     uint32_t base_bytes = entries * (uint32_t)sizeof(struct sidbg_trace_step_base);
     uint32_t fp_bytes = (flags & SIDBG_TRACE_SET_FP) ?
         entries * (uint32_t)sizeof(struct sidbg_trace_fp_rec) : 0;
     uint32_t mark_bytes = SIDBG_TRACE_MARKS * (uint32_t)sizeof(struct sidbg_trace_mark);
-    uint32_t block = base_bytes + fp_bytes + mark_bytes;
-    struct trace_target *t = 0;
+
+    return base_bytes + fp_bytes + mark_bytes;
+}
+
+static void *ring_block_alloc(uint32_t entries, uint32_t flags,
+                              uint32_t *bytes_out)
+{
+    uint32_t block = target_block_bytes(entries, flags);
     void *p;
-    uint32_t i;
 
     if (g_bytes_used + block > SIDBG_TRACE_MAX_BYTES)
-        return 0;
-    for (i = 0; i < SIDBG_TRACE_TARGETS; i++) {
-        if (!g_targets[i].used) {
-            t = &g_targets[i];
-            break;
-        }
-    }
-    if (!t)
         return 0;
     p = kf_vmalloc(block);
     if (!p)
         return 0;
     block_zero(p, block);
+    g_bytes_used += block;
+    *bytes_out = block;
+    return p;
+}
+
+void *trace_ring_pool_alloc(uint32_t entries, uint32_t flags,
+                            uint32_t *bytes_out)
+{
+    return ring_block_alloc(entries, flags, bytes_out);
+}
+
+void trace_ring_pool_free(void *block, uint32_t bytes)
+{
+    if (!block)
+        return;
+    if (g_bytes_used >= bytes)
+        g_bytes_used -= bytes;
+    kf_vfree(block);
+}
+
+static void target_init_from_ring(struct trace_target *t, void *task,
+                                  uint32_t pid, uint32_t tid, uint32_t tgid,
+                                  uint32_t flags, uint32_t entries,
+                                  const struct sidbg_trace_range *ranges,
+                                  uint32_t nr_ranges, void *block,
+                                  uint32_t block_bytes)
+{
+    uint32_t base_bytes = entries * (uint32_t)sizeof(struct sidbg_trace_step_base);
+    uint32_t fp_bytes = (flags & SIDBG_TRACE_SET_FP) ?
+        entries * (uint32_t)sizeof(struct sidbg_trace_fp_rec) : 0;
+
     block_zero(t, (uint32_t)sizeof(*t));
     t->used = 1;
     t->id = g_next_target_id++;
@@ -901,22 +966,83 @@ static struct trace_target *target_alloc(void *task, uint32_t pid,
         t->id = g_next_target_id++;
     t->task = task;
     t->pid = pid;
+    t->tid = tid ? tid : pid;
+    t->tgid = tgid ? tgid : pid;
     t->flags = flags;
     t->entries = entries;
     t->nr_ranges = nr_ranges;
     if (nr_ranges)
         block_copy(t->ranges, ranges,
                    nr_ranges * (uint32_t)sizeof(struct sidbg_trace_range));
-    t->base = (struct sidbg_trace_step_base *)p;
-    t->fp = fp_bytes ? (struct sidbg_trace_fp_rec *)((char *)p + base_bytes) : 0;
-    t->marks = (struct sidbg_trace_mark *)((char *)p + base_bytes + fp_bytes);
+    t->base = (struct sidbg_trace_step_base *)block;
+    t->fp = fp_bytes ?
+        (struct sidbg_trace_fp_rec *)((char *)block + base_bytes) : 0;
+    t->marks = (struct sidbg_trace_mark *)((char *)block + base_bytes + fp_bytes);
     t->served_next = 1;
     t->bytes_base = base_bytes;
     t->bytes_fp = fp_bytes;
-    t->block_bytes = block;
-    g_bytes_used += block;
-    target_hash_insert(t);
+    t->block_bytes = block_bytes;
+}
+
+struct trace_target *trace_target_bind_ring(void *task, uint32_t pid,
+                                            uint32_t tid, uint32_t tgid,
+                                            uint32_t flags, uint32_t entries,
+                                            const struct sidbg_trace_range *ranges,
+                                            uint32_t nr_ranges,
+                                            void *block, uint32_t block_bytes)
+{
+    struct trace_target *t = 0;
+    unsigned long lf = 0;
+    int lm;
+    uint32_t i;
+
+    if (!task || !block || block_bytes != target_block_bytes(entries, flags))
+        return 0;
+    lm = raw_lock(&g_tbl_lock, &lf);
+    for (i = 0; i < SIDBG_TRACE_TARGETS; i++) {
+        if (!g_targets[i].used) {
+            t = &g_targets[i];
+            break;
+        }
+    }
+    if (t) {
+        target_init_from_ring(t, task, pid, tid, tgid, flags, entries,
+                              ranges, nr_ranges, block, block_bytes);
+        target_hash_insert_locked(t);
+    }
+    raw_unlock(&g_tbl_lock, lf, lm);
     return t;
+}
+
+static struct trace_target *target_alloc(void *task, uint32_t pid,
+                                         uint32_t flags, uint32_t entries,
+                                         const struct sidbg_trace_range *ranges,
+                                         uint32_t nr_ranges)
+{
+    uint32_t block_bytes = 0;
+    void *p;
+    uint32_t tid;
+    uint32_t tgid;
+
+    p = ring_block_alloc(entries, flags, &block_bytes);
+    if (!p)
+        return 0;
+    tid = (uint32_t)trace_pid_nr(task, SIDBG_PIDTYPE_PID);
+    tgid = (uint32_t)trace_pid_nr(task, SIDBG_PIDTYPE_TGID);
+    if (!tid)
+        tid = pid;
+    if (!tgid)
+        tgid = pid;
+    {
+        struct trace_target *t = trace_target_bind_ring(task, pid, tid, tgid,
+                                                        flags, entries,
+                                                        ranges, nr_ranges,
+                                                        p, block_bytes);
+
+        if (!t)
+            trace_ring_pool_free(p, block_bytes);
+        return t;
+    }
 }
 
 static void target_free(struct trace_target *t)
@@ -924,15 +1050,22 @@ static void target_free(struct trace_target *t)
     void *task = t->task;
     uint32_t block = t->block_bytes;
     void *p = t->base;
+    uint32_t id = t->id;
+    unsigned long lf = 0;
+    int lm;
 
-    target_hash_remove(t);
+    lm = raw_lock(&g_tbl_lock, &lf);
+    target_hash_remove_locked(t);
+    block_zero(t, (uint32_t)sizeof(*t));
+    raw_unlock(&g_tbl_lock, lf, lm);
     if (g_bytes_used >= block)
         g_bytes_used -= block;
     if (p)
         kf_vfree(p);
     if (task)
         sidbg_task_put(task);
-    block_zero(t, (uint32_t)sizeof(*t));
+    if (id)
+        trace_arm_target_stopped(id);
 }
 
 static int any_live_step_target(void)
@@ -948,10 +1081,44 @@ static int any_live_step_target(void)
 
 static void maybe_step_probe_off(void)
 {
-    if (any_live_step_target())
+    if (any_live_step_target() || trace_arm_any_live())
         return;
     trace_step_probe_off();
     trace_step_cpu_clear();
+}
+
+void trace_probe_maybe_off(void)
+{
+    maybe_step_probe_off();
+}
+
+int sidbg_trace_ctrl_lock(void)
+{
+    return ctrl_lock();
+}
+
+void sidbg_trace_ctrl_unlock(void)
+{
+    ctrl_unlock();
+}
+
+void *sidbg_trace_task_get(uint32_t tid)
+{
+    return trace_task(tid);
+}
+
+uint32_t sidbg_trace_target_free_slots(void)
+{
+    uint32_t i;
+    uint32_t n = 0;
+    unsigned long lf = 0;
+    int lm = raw_lock(&g_tbl_lock, &lf);
+
+    for (i = 0; i < SIDBG_TRACE_TARGETS; i++)
+        if (!g_targets[i].used)
+            n++;
+    raw_unlock(&g_tbl_lock, lf, lm);
+    return n;
 }
 
 static void legacy_prune_dead(void)
@@ -1062,7 +1229,6 @@ int trace_step_event(struct trace_target *t, void *regs, uint64_t esr)
     uint64_t now;
     uint32_t idx;
     uint32_t i;
-    void *task;
 
     if (!t || t->dead || t->paused)
         return 0;
@@ -1073,7 +1239,7 @@ int trace_step_event(struct trace_target *t, void *regs, uint64_t esr)
     block_zero(&ev, (uint32_t)sizeof(ev));
     if (r[33] & 0xF)
         flags |= SIDBG_TRACE_HDR_EL1;
-    if ((t->flags & SIDBG_TRACE_SET_FP) && t->fp && trace_fpsimd_ok()) {
+    if ((t->flags & SIDBG_TRACE_SET_FP) && t->fp && trace_fp_capture_ok(t)) {
         kf_fpsimd_save_state(&fp);
         flags |= SIDBG_TRACE_HDR_FP;
     }
@@ -1093,16 +1259,11 @@ int trace_step_event(struct trace_target *t, void *regs, uint64_t esr)
         }
     }
     now = kpm_now_ns();
-    task = trace_current_task();
     ev.hdr.tseq = tseq;
     ev.hdr.gseq = seq_next();
     ev.hdr.ts = now;
-    ev.hdr.tgid = (uint32_t)trace_pid_nr(task, SIDBG_PIDTYPE_TGID);
-    ev.hdr.tid = (uint32_t)trace_pid_nr(task, SIDBG_PIDTYPE_PID);
-    if (!ev.hdr.tgid)
-        ev.hdr.tgid = t->pid;
-    if (!ev.hdr.tid)
-        ev.hdr.tid = t->pid;
+    ev.hdr.tgid = t->tgid;
+    ev.hdr.tid = t->tid;
     cpu = sidbg_trace_cpu();
     ev.hdr.cpu = cpu;
     if (t->resumed_pending) {
@@ -1128,6 +1289,47 @@ int trace_step_event(struct trace_target *t, void *regs, uint64_t esr)
     store_rel64(&t->total, tseq);
     if (flags & SIDBG_TRACE_HDR_RESUMED)
         mark_push(t, SIDBG_TRACE_MARK_RESUME, now, r[32], tseq, ev.hdr.gseq);
+    return 1;
+}
+
+int trace_arm_record_gate(struct trace_target *t, void *regs)
+{
+    uint64_t *r = regs;
+    struct sidbg_trace_step_base ev;
+    struct sidbg_fpsimd_state fp;
+    uint16_t flags = SIDBG_TRACE_HDR_GATE;
+    uint32_t i;
+    uint64_t now;
+
+    if (!t || !t->base || t->dead)
+        return 0;
+    block_zero(&ev, (uint32_t)sizeof(ev));
+    if (t->fp && (t->flags & SIDBG_TRACE_SET_FP) && trace_fp_capture_ok(t)) {
+        kf_fpsimd_save_state(&fp);
+        flags |= SIDBG_TRACE_HDR_FP;
+    }
+    now = kpm_now_ns();
+    ev.hdr.tseq = 1;
+    ev.hdr.gseq = seq_next();
+    ev.hdr.ts = now;
+    ev.hdr.tgid = t->tgid;
+    ev.hdr.tid = t->tid;
+    ev.hdr.cpu = sidbg_trace_cpu();
+    ev.hdr.flags = flags;
+    ev.esr = 0;
+    for (i = 0; i < 31; i++)
+        ev.regs.regs[i] = r[i];
+    ev.regs.sp = r[31];
+    ev.regs.pc = r[32];
+    ev.regs.pstate = r[33];
+    if (t->fp && (flags & SIDBG_TRACE_HDR_FP)) {
+        t->fp[0].tseq = 1;
+        block_copy(&t->fp[0].fp, &fp,
+                   (uint32_t)sizeof(struct sidbg_fpsimd_state));
+        asm volatile("dmb ishst" ::: "memory");
+    }
+    block_copy(&t->base[0], &ev, (uint32_t)sizeof(ev));
+    store_rel64(&t->total, 1);
     return 1;
 }
 
@@ -1243,13 +1445,14 @@ static void sys_prune(void)
 }
 
 /* Mark the traced entries for pruning on task exit. */
-static void step_exit_cb(void *data, void *task)
+static void step_exit_cb(void *data, void *task, void *group_dead)
 {
     uint32_t i;
     unsigned long lf = 0;
     int lm;
 
     (void)data;
+    (void)group_dead;
     lm = raw_lock(&g_tbl_lock, &lf);
     for (i = 0; i < SIDBG_TRACE_TARGETS; i++) {
         struct trace_target *t = &g_targets[i];
@@ -1273,6 +1476,8 @@ static void step_exit_cb(void *data, void *task)
         }
     }
     raw_unlock(&g_tbl_lock, lf, lm);
+
+    trace_arm_on_task_exit(task);
 
     lm = raw_lock(&g_sys_tbl_lock, &lf);
     sys_table_write_begin(&g_sys_gen);
@@ -1383,6 +1588,12 @@ long sidbg_trace_set2(const struct sidbg_trace_set2_req *req)
     rc = trace_step_probe_on();
     if (rc != 0) {
         sidbg_task_put(task);
+        goto out;
+    }
+    if ((flags & SIDBG_TRACE_SET2_FP) && trace_step_is_replace_mode()) {
+        sidbg_task_put(task);
+        maybe_step_probe_off();
+        rc = -SIDBG_ENODEV;
         goto out;
     }
     t = target_alloc(task, req->pid, flags, entries, ranges,
@@ -1580,6 +1791,51 @@ static void stop_target_locked(struct trace_target *t)
     }
     target_free(t);
     maybe_step_probe_off();
+}
+
+int trace_target_stop_id_locked(uint32_t target_id)
+{
+    struct trace_target *t = target_find_id(target_id);
+
+    if (!t)
+        return -SIDBG_ESRCH;
+    stop_target_locked(t);
+    return 0;
+}
+
+int trace_target_enable_if_live(uint32_t target_id, void *task)
+{
+    return trace_target_enable_regs(target_id, task, 0);
+}
+
+int trace_target_enable_regs(uint32_t target_id, void *task, void *regs)
+{
+    struct trace_target *t;
+
+    if (ctrl_lock())
+        return -SIDBG_EBUSY;
+    t = target_find_id(target_id);
+    if (!t || t->dead || t->task != task) {
+        ctrl_unlock();
+        return -SIDBG_ESRCH;
+    }
+    trace_step_enable(task);
+    if (regs)
+        ((uint64_t *)regs)[33] |= DBG_SPSR_SS;
+    ctrl_unlock();
+    return 0;
+}
+
+void trace_target_pause_id(uint32_t target_id)
+{
+    struct trace_target *t;
+    unsigned long lf = 0;
+    int lm = raw_lock(&g_tbl_lock, &lf);
+
+    t = target_find_id(target_id);
+    if (t && !t->dead)
+        t->paused = 1;
+    raw_unlock(&g_tbl_lock, lf, lm);
 }
 
 long sidbg_trace_stop2(const struct sidbg_trace_stop2_req *req)
@@ -1866,6 +2122,13 @@ long sidbg_trace_set(const struct sidbg_trace_set_req *req)
             sidbg_task_put(task);
             goto out;
         }
+        if ((req->flags & SIDBG_TRACE_SET_FP) &&
+            trace_step_is_replace_mode()) {
+            sidbg_task_put(task);
+            maybe_step_probe_off();
+            rc = -SIDBG_ENODEV;
+            goto out;
+        }
         t = target_alloc(task, req->pid, req->flags,
                          SIDBG_TRACE_STEP_ENTRIES, 0, 0);
         if (!t) {
@@ -2134,6 +2397,13 @@ void sidbg_trace_exit(void)
 {
     uint32_t i;
 
+    if (g_exit_tp_on) {
+        kf_tracepoint_probe_unregister(kf_tp_sched_exit, step_exit_cb, 0);
+        sidbg_tracepoint_sync_unregister();
+        g_exit_tp_on = 0;
+    }
+    trace_arm_exit();
+    trace_sys_probe_off();
     for (i = 0; i < SIDBG_TRACE_TARGETS; i++) {
         struct trace_target *t = &g_targets[i];
 
@@ -2155,12 +2425,7 @@ void sidbg_trace_exit(void)
     block_zero(g_buckets, (uint32_t)sizeof(g_buckets));
 
     trace_step_probe_off();
-    trace_sys_probe_off();
     trace_step_cpu_clear();
-    if (g_exit_tp_on) {
-        kf_tracepoint_probe_unregister(kf_tp_sched_exit, step_exit_cb, 0);
-        g_exit_tp_on = 0;
-    }
 
     trace_sys_ring_free(1);
     trace_kfunc_ring_free_impl(1);

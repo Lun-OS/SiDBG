@@ -26,6 +26,8 @@ struct trace_target {
     uint32_t id;
     void *task;
     uint32_t pid;
+    uint32_t tid;          /* cached at bind for the event hot path */
+    uint32_t tgid;
     uint32_t flags;        /* SIDBG_TRACE_SET2_* / SIDBG_TRACE_SET_FP */
     uint32_t dead;         /* marked by the exit tracepoint */
     uint32_t entries;      /* power of two */
@@ -86,6 +88,7 @@ long sidbg_trace_reap2(const struct sidbg_trace_stop2_req *req);
 /* Shared ring helpers used by step.c, syscall.c and kfunc.c. */
 int trace_lock_ok(void);
 int trace_fpsimd_ok(void);
+void sidbg_tracepoint_sync_unregister(void);
 uint32_t sidbg_trace_cpu(void);
 void trace_hdr_fill(struct sidbg_trace_hdr *h, void *task, uint32_t cpu,
                     uint16_t flags, uint32_t fallback_pid);
@@ -103,6 +106,7 @@ void trace_step_enable(void *task);
 void trace_step_disable(void *task);
 void trace_step_probe_off(void);
 void trace_step_cpu_clear(void);
+int trace_step_is_replace_mode(void);
 struct trace_target *trace_step_find(void *task);
 int trace_step_event(struct trace_target *t, void *regs, uint64_t esr);
 int trace_step_target_paused(const struct trace_target *t);
@@ -119,5 +123,26 @@ extern uint64_t g_user_dis_addr;
 struct trace_sys_target *trace_sys_find(void *task);
 int trace_sys_probe_on(void);
 void trace_sys_probe_off(void);
+
+/* Helpers exported for bp/arm.c. */
+int sidbg_trace_ctrl_lock(void);
+void sidbg_trace_ctrl_unlock(void);
+void *sidbg_trace_task_get(uint32_t tid);
+uint32_t sidbg_trace_target_free_slots(void);
+void *trace_ring_pool_alloc(uint32_t entries, uint32_t flags,
+                            uint32_t *bytes_out);
+void trace_ring_pool_free(void *block, uint32_t bytes);
+struct trace_target *trace_target_bind_ring(void *task, uint32_t pid,
+                                            uint32_t tid, uint32_t tgid,
+                                            uint32_t flags, uint32_t entries,
+                                            const struct sidbg_trace_range *ranges,
+                                            uint32_t nr_ranges,
+                                            void *block, uint32_t bytes);
+int trace_target_enable_if_live(uint32_t target_id, void *task);
+int trace_target_enable_regs(uint32_t target_id, void *task, void *regs);
+int trace_target_stop_id_locked(uint32_t target_id);
+void trace_target_pause_id(uint32_t target_id);
+int trace_arm_record_gate(struct trace_target *t, void *regs);
+void trace_probe_maybe_off(void);
 
 #endif /* SIDBG_TRACE_H */

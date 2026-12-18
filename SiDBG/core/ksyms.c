@@ -34,6 +34,11 @@ int (*kf_tracepoint_probe_unregister)(void *tp, void *cb, void *data);
 void *kf_tp_sys_enter;
 void *kf_tp_sys_exit;
 void *kf_tp_sched_exit;
+void *kf_tp_sched_fork;
+void *kf_vm_mmap_pgoff;
+char *(*kf_d_path)(const void *path, char *buf, int buflen);
+char *(*kf_dentry_path_raw)(const void *dentry, char *buf, int buflen);
+void (*kf_user_fastforward_single_step)(void *task);
 int (*kf_task_work_add)(void *task, void *work, int urgent);
 void *kf_default_overflow;
 long (*kf_schedule_timeout_interruptible)(long timeout);
@@ -47,6 +52,10 @@ void (*kf_raw_spin_unlock_irqrestore)(void *lock, unsigned long flags);
 void (*kf_raw_spin_lock)(void *lock);
 void (*kf_raw_spin_unlock)(void *lock);
 void (*kf_synchronize_rcu)(void);
+void (*kf_synchronize_srcu)(void *ssp);
+void (*kf_synchronize_sched)(void);
+void (*kf_synchronize_rcu_tasks_trace)(void);
+void *kf_tracepoint_srcu;
 
 /* The framework headers declare these pointers; the module owns them. */
 typeof(kf_vmap) kf_vmap;
@@ -105,6 +114,15 @@ int sidbg_ksyms_init(void)
     kf_tp_sys_exit = (void *)kallsyms_lookup_name("__tracepoint_sys_exit");
     kf_tp_sched_exit =
         (void *)kallsyms_lookup_name("__tracepoint_sched_process_exit");
+    kf_tp_sched_fork =
+        (void *)kallsyms_lookup_name("__tracepoint_sched_process_fork");
+    kf_vm_mmap_pgoff = (void *)kallsyms_lookup_name("vm_mmap_pgoff");
+    kf_d_path = (char *(*)(const void *, char *, int))
+        kallsyms_lookup_name("d_path");
+    kf_dentry_path_raw = (char *(*)(const void *, char *, int))
+        kallsyms_lookup_name("dentry_path_raw");
+    kf_user_fastforward_single_step =
+        (void *)kallsyms_lookup_name("user_fastforward_single_step");
     kf_do_el0_softstep = (void *)kallsyms_lookup_name("do_el0_softstep");
     kf_task_work_add = (void *)kallsyms_lookup_name("task_work_add");
     kf_default_overflow =
@@ -131,6 +149,12 @@ int sidbg_ksyms_init(void)
         (void *)kallsyms_lookup_name("_raw_spin_unlock");
     kf_synchronize_rcu =
         (void *)kallsyms_lookup_name("synchronize_rcu");
+    kf_synchronize_srcu = (void *)kallsyms_lookup_name("synchronize_srcu");
+    kf_synchronize_sched = (void *)kallsyms_lookup_name("synchronize_sched");
+    kf_synchronize_rcu_tasks_trace =
+        (void *)kallsyms_lookup_name("synchronize_rcu_tasks_trace");
+    kf_tracepoint_srcu =
+        (void *)kallsyms_lookup_name("tracepoint_srcu");
 
     kpm_dbg("ksyms hbp=%d wide=%d enable=%d twa=%d\n",
             kf_register_user_hw_breakpoint != 0 &&

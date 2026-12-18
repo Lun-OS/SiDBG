@@ -14,6 +14,7 @@
 #include "mem/walk/walk.h"
 #include "bp/attr.h"
 #include "bp/trace.h"
+#include "bp/arm.h"
 #include "bp/bp.h"
 #include "bp/halt.h"
 #include "bp/kfunc.h"
@@ -38,7 +39,7 @@ static uint32_t attr_size(void)
         return 112u;
     if (maj == 5 && min < 15)
         return 120u;
-    if (maj == 6 && min < 6)
+    if (maj == 5 || (maj == 6 && min < 6))
         return 128u;
     return 136u;
 }
@@ -138,15 +139,31 @@ static struct bp_slot *slot_of_event(void *event)
  * here and CLEAR afterwards only drops the record. */
 static void release_hook(hook_fargs1_t *fargs, void *udata)
 {
-    struct bp_slot *s = slot_of_event((void *)(uintptr_t)fargs->arg0);
-    (void)udata;
+    void *event = (void *)(uintptr_t)fargs->arg0;
+    struct bp_slot *s;
 
+    (void)udata;
+    trace_arm_event_released(event);
+    s = slot_of_event(event);
     if (!s)
         return;
     kpm_dbg("bp event released slot=%u\n", (unsigned)(s - g_slots));
     s->state = SLOT_DEAD;
     s->event = 0;
     s->cpu_events = 0;
+}
+
+void sidbg_bp_attr_fill_x(struct sidbg_perf_attr *pa, uint64_t addr)
+{
+    block_zero(pa, sizeof(*pa));
+    pa->type = SIDBG_PERF_TYPE_BREAKPOINT;
+    pa->size = attr_size();
+    pa->flags = SIDBG_PA_PINNED | SIDBG_PA_EXCLUDE_HV |
+                SIDBG_PA_EXCLUDE_KERNEL;
+    pa->sample_period = 1;
+    pa->bp_type = SIDBG_HWBP_X;
+    pa->bp_addr = addr;
+    pa->bp_len = 4;
 }
 
 static void attr_fill(struct sidbg_perf_attr *pa,

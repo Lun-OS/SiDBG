@@ -11,11 +11,8 @@
 #include "bp/trace.h"
 
 /* Two report paths, selected at probe mount time:
- * - slot takeover (4.4-6.12): the HWSS entry of debug_fault_info points
- *   at the module handler; the module resolves the array base and the
- *   original handler itself
- * - full replacement of do_el0_softstep (6.13+, where the fault slot is
- *   reached through a static call and cannot be swapped)
+ * - slot takeover when debug_fault_info and single_step_handler exist
+ * - full replacement of do_el0_softstep when the fault slot is absent
  * Both record 34 registers per step of a target task and swallow the
  * exception; every other fault is delegated to the saved handler. */
 
@@ -225,6 +222,20 @@ int trace_step_probe_on(void)
             dfi[3] = (uint64_t)(uintptr_t)sidbg_softstep_handler;
         return 0;
     }
+    if (dfi && ssh_addr && g_user_en_addr && g_user_dis_addr &&
+        (g_on_each_cpu_addr || g_smp_call_fn_addr)) {
+        g_fault_info = dfi;
+        g_ssh_addr = ssh_addr;
+        g_saved_fn = dfi[3];
+        dfi[3] = (uint64_t)(uintptr_t)sidbg_softstep_handler;
+        g_probe_mode = 3;
+        tif_hook_on();
+        g_step_hooked = 1;
+        kpm_dbg("swap: base=%llx old=%llx new=%llx read=%llx\n",
+            (uint64_t)(uintptr_t)dfi, g_saved_fn,
+            (uint64_t)(uintptr_t)sidbg_softstep_handler, dfi[3]);
+        return 0;
+    }
     if (kf_do_el0_softstep) {
         g_probe_mode = 2;
         if (hook(kf_do_el0_softstep, softstep_replace,
@@ -234,20 +245,7 @@ int trace_step_probe_on(void)
         g_step_hooked = 1;
         return 0;
     }
-    if (!dfi || !ssh_addr || !g_user_en_addr || !g_user_dis_addr ||
-        (!g_on_each_cpu_addr && !g_smp_call_fn_addr))
-        return -SIDBG_EINVAL;
-    g_fault_info = dfi;
-    g_ssh_addr = ssh_addr;
-    g_saved_fn = dfi[3];
-    dfi[3] = (uint64_t)(uintptr_t)sidbg_softstep_handler;
-    g_probe_mode = 3;
-    tif_hook_on();
-    g_step_hooked = 1;
-    kpm_dbg("swap: base=%llx old=%llx new=%llx read=%llx\n",
-        (uint64_t)(uintptr_t)dfi, g_saved_fn,
-        (uint64_t)(uintptr_t)sidbg_softstep_handler, dfi[3]);
-    return 0;
+    return -SIDBG_EINVAL;
 }
 
 /* Single-step enable/disable on a target. */
@@ -268,7 +266,15 @@ void trace_step_disable(void *task)
 {
     void (*fn)(void *) = (void (*)(void *))(uintptr_t)g_user_dis_addr;
 
+    /* Clear saved SPSR.SS while TIF_SINGLESTEP is still set. */
+    if (kf_user_fastforward_single_step)
+        kf_user_fastforward_single_step(task);
     fn(task);
+}
+
+int trace_step_is_replace_mode(void)
+{
+    return g_step_hooked && g_probe_mode == 2;
 }
 
 /* Current HWSS slot fn value; 0 when the probe is not mounted. */

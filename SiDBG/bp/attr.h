@@ -36,9 +36,19 @@ struct sidbg_perf_attr {
     uint32_t aux_sample_size;
     uint32_t rsvd3;
     uint64_t sig_data;
-    uint64_t rsvd4;
     uint64_t config3;
 };
+
+typedef char sidbg_perf_attr_size_check[
+    sizeof(struct sidbg_perf_attr) == 136 ? 1 : -1];
+typedef char sidbg_perf_attr_bptype_check[
+    __builtin_offsetof(struct sidbg_perf_attr, bp_type) == 52 ? 1 : -1];
+typedef char sidbg_perf_attr_bpaddr_check[
+    __builtin_offsetof(struct sidbg_perf_attr, bp_addr) == 56 ? 1 : -1];
+typedef char sidbg_perf_attr_bplen_check[
+    __builtin_offsetof(struct sidbg_perf_attr, bp_len) == 64 ? 1 : -1];
+typedef char sidbg_perf_attr_config3_check[
+    __builtin_offsetof(struct sidbg_perf_attr, config3) == 128 ? 1 : -1];
 
 /* flags field bits (little-endian bitfield of the uapi struct). */
 #define SIDBG_PA_DISABLED        (1ULL << 0)

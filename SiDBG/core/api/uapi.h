@@ -98,6 +98,11 @@ struct sidbg_kfunc_idx {
 #define SIDBG_IOC_TRACE_MARK_GET SIDBG_IOC(SIDBG_IOC_RW, 'S', 45, 40)
 #define SIDBG_IOC_TRACE_REAP2    SIDBG_IOC(SIDBG_IOC_RW, 'S', 46, 16)
 
+/* Deferred arm ABI (47-49): wait for a module mapping, gate on entry. */
+#define SIDBG_IOC_TRACE_ARM2        SIDBG_IOC(SIDBG_IOC_RW, 'S', 47, 144)
+#define SIDBG_IOC_TRACE_ARM_STATE2  SIDBG_IOC(SIDBG_IOC_RW, 'S', 48, 32)
+#define SIDBG_IOC_TRACE_ARM_STOP2   SIDBG_IOC(SIDBG_IOC_RW, 'S', 49, 16)
+
 #define SIDBG_TRACE_KIND_STEP    0
 #define SIDBG_TRACE_KIND_SYSCALL 1
 #define SIDBG_TRACE_KIND_KFUNC   2
@@ -387,6 +392,7 @@ struct sidbg_trace_kfunc {
 /* ---- per-target trace ABI ---- */
 
 #define SIDBG_TRACE_HDR_RESUMED  (1u << 4)  /* first event after pause */
+#define SIDBG_TRACE_HDR_GATE     (1u << 5)  /* entry gate pre-state event */
 
 /* Per-target event header, 40 bytes. tseq is the first word of a ring slot
  * and is used for torn-read validation. */
@@ -548,6 +554,99 @@ struct sidbg_trace_mark_rsp {
     uint32_t rsvd;
     uint32_t rsvd2;
     uint64_t next_cursor;
+};
+
+/* TRACE_ARM2 flags. */
+#define SIDBG_TRACE_ARM_FLAG_FP            (1u << 0)
+#define SIDBG_TRACE_ARM_FLAG_ENTRY         (1u << 1)
+#define SIDBG_TRACE_ARM_FLAG_HAS_PGOFF     (1u << 2)
+#define SIDBG_TRACE_ARM_FLAG_STOP_FULL     (1u << 3)
+#define SIDBG_TRACE_ARM_FLAG_AUTO_RESUME   (1u << 4)
+#define SIDBG_TRACE_ARM_FLAG_STEP_FALLBACK (1u << 5)
+
+#define SIDBG_TRACE_ARM_ATTACH_SELF        (1u << 0)
+#define SIDBG_TRACE_ARM_ATTACH_TGID        (1u << 1)
+
+#define SIDBG_TRACE_ARM_STATE_ARMED        0u
+#define SIDBG_TRACE_ARM_STATE_GATED        1u
+#define SIDBG_TRACE_ARM_STATE_TRACING      2u
+#define SIDBG_TRACE_ARM_STATE_ERROR        3u
+#define SIDBG_TRACE_ARM_STATE_STOPPED      4u
+
+#define SIDBG_TRACE_ARM_TID_GATED          0u
+#define SIDBG_TRACE_ARM_TID_TRACING        1u
+#define SIDBG_TRACE_ARM_TID_ERROR          2u
+#define SIDBG_TRACE_ARM_TID_DEAD           3u
+
+/* TRACE_ARM2 request, 144 bytes. Returns arm_id (>= 0). */
+struct sidbg_trace_arm_req {
+    uint32_t flags;
+    uint32_t target_uid;
+    char     match_name[64];
+    uint64_t match_pgoff;          /* page index for HAS_PGOFF */
+    uint64_t match_seg_vaddr;      /* page-aligned segment vaddr for HAS_PGOFF */
+    uint64_t match_file_size;      /* optional size check; required for empty name */
+    uint64_t entry_off;            /* entry offset; ENTRY flag */
+    uint32_t entries;              /* power of two 256..8192; 0 = 1024 */
+    uint32_t nr_ranges;            /* relative ranges, max 8 */
+    uint64_t ranges;               /* user pointer to sidbg_trace_range[] */
+    uint32_t attach_flags;         /* SELF default or TGID */
+    uint32_t match_tid;            /* 0 = any; nonzero = only that tid */
+    uint32_t max_tids;             /* max gate slots; 0 = 1 */
+    uint32_t ring_pool;            /* preallocated rings; 1..max_tids */
+    uint32_t fallback_timeout_ms;  /* only with STEP_FALLBACK */
+    uint32_t rsvd;
+};
+
+/* TRACE_ARM_STATE2 request, 32 bytes. */
+struct sidbg_trace_arm_state_req {
+    uint32_t arm_id;
+    uint32_t index;       /* per-tid entry index when tid_rsp is set */
+    uint32_t flags;
+    uint32_t rsvd;
+    uint64_t rsp;         /* struct sidbg_trace_arm_state_rsp */
+    uint64_t tid_rsp;     /* optional struct sidbg_trace_arm_tid_rsp */
+};
+
+/* TRACE_ARM_STATE2 arm reply, 96 bytes. */
+struct sidbg_trace_arm_state_rsp {
+    uint32_t arm_id;
+    uint32_t state;
+    uint32_t matched;
+    uint32_t max_tids;
+    uint32_t ring_pool;
+    uint32_t uid;
+    uint32_t owner_tgid;
+    uint32_t attach_flags;
+    int32_t  error;
+    uint32_t rsvd;
+    uint64_t module_base;
+    uint64_t entry_addr;
+    uint64_t map_addr;
+    uint64_t match_pgoff;
+    uint64_t file_size;
+    uint64_t gate_hits;
+    uint64_t gate_errors;
+};
+
+/* TRACE_ARM_STATE2 per-tid reply, 40 bytes. */
+struct sidbg_trace_arm_tid_rsp {
+    uint32_t tid;
+    uint32_t tgid;
+    uint32_t target_id;
+    uint32_t state;
+    int32_t  error;
+    uint32_t rsvd;
+    uint64_t module_base;
+    uint64_t entry_addr;
+};
+
+/* TRACE_ARM_STOP2 request, 16 bytes. */
+struct sidbg_trace_arm_stop_req {
+    uint32_t arm_id;
+    uint32_t tid;      /* 0 = whole arm; nonzero = one tid */
+    uint32_t flags;
+    uint32_t rsvd;
 };
 
 /* TRACE_STATE reply, 112 bytes. Ring counters are summed over all cpus.

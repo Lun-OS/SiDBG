@@ -9,6 +9,7 @@
 #include "bp/bp.h"
 #include "bp/halt.h"
 #include "bp/trace.h"
+#include "bp/arm.h"
 #include "bp/kfunc.h"
 
 long sidbg_ioc_bp(unsigned int cmd, unsigned long arg)
@@ -164,6 +165,27 @@ long sidbg_ioc_bp(unsigned int cmd, unsigned long arg)
         if (sidbg_copy_from_user(&req, (const void __user *)arg, sizeof(req)))
             return -SIDBG_EFAULT;
         return sidbg_trace_reap2(&req);
+    }
+    case SIDBG_IOC_TRACE_ARM2: {
+        struct sidbg_trace_arm_req req;
+
+        if (sidbg_copy_from_user(&req, (const void __user *)arg, sizeof(req)))
+            return -SIDBG_EFAULT;
+        return sidbg_trace_arm2(&req);
+    }
+    case SIDBG_IOC_TRACE_ARM_STATE2: {
+        struct sidbg_trace_arm_state_req req;
+
+        if (sidbg_copy_from_user(&req, (const void __user *)arg, sizeof(req)))
+            return -SIDBG_EFAULT;
+        return sidbg_trace_arm_state2(&req);
+    }
+    case SIDBG_IOC_TRACE_ARM_STOP2: {
+        struct sidbg_trace_arm_stop_req req;
+
+        if (sidbg_copy_from_user(&req, (const void __user *)arg, sizeof(req)))
+            return -SIDBG_EFAULT;
+        return sidbg_trace_arm_stop2(&req);
     }
     case SIDBG_IOC_KFUNC_ADD: {
         struct sidbg_kfunc_req req;
