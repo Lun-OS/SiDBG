@@ -58,16 +58,15 @@ static long softstep_delegate(unsigned long addr, unsigned int esr,
 static long sidbg_softstep_handler(unsigned long addr, unsigned int esr,
                                    void *regs)
 {
-    struct trace_target *t;
     uint64_t *r = regs;
+    int rc;
 
     g_soft_calls++;
-    t = trace_step_find(trace_current());
-
-    if (t) {
+    rc = trace_step_dispatch(trace_current(), regs, esr);
+    if (rc >= 0) {
         /* The hardware cleared SPSR.SS when taking this step; set it
-         * again unless the target paused on a full ring. */
-        if (trace_step_event(t, regs, esr))
+         * again while at least one target keeps stepping. */
+        if (rc > 0)
             r[33] |= (uint64_t)DBG_SPSR_SS;
         else
             tif_singlestep_update(0);
@@ -79,12 +78,12 @@ static long sidbg_softstep_handler(unsigned long addr, unsigned int esr,
 /* 6.13+ replacement for do_el0_softstep(esr, regs). */
 static void softstep_replace(uint64_t esr, void *regs)
 {
-    struct trace_target *t = trace_step_find(trace_current());
     uint64_t *r = regs;
     void (*orig)(uint64_t, void *) = g_softstep_backup;
+    int rc = trace_step_dispatch(trace_current(), regs, esr);
 
-    if (t) {
-        if (trace_step_event(t, regs, esr))
+    if (rc >= 0) {
+        if (rc > 0)
             r[33] |= (uint64_t)DBG_SPSR_SS;
         else
             tif_singlestep_update(0);
@@ -153,24 +152,18 @@ static void tif_singlestep_update(int set)
 /* Clear TIF_SINGLESTEP around syscall_trace_exit; restore it after. */
 static void tif_report_before(hook_fargs1_t *fargs, void *udata)
 {
-    struct trace_target *t;
-
     (void)fargs;
     (void)udata;
-    t = trace_step_find(trace_current());
-    if (!t || trace_step_target_paused(t))
+    if (!trace_step_any_active(trace_current()))
         return;
     tif_singlestep_update(0);
 }
 
 static void tif_report_after(hook_fargs1_t *fargs, void *udata)
 {
-    struct trace_target *t;
-
     (void)fargs;
     (void)udata;
-    t = trace_step_find(trace_current());
-    if (!t || trace_step_target_paused(t))
+    if (!trace_step_any_active(trace_current()))
         return;
     tif_singlestep_update(1);
 }

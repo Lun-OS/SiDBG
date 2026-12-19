@@ -108,6 +108,8 @@ void trace_step_probe_off(void);
 void trace_step_cpu_clear(void);
 int trace_step_is_replace_mode(void);
 struct trace_target *trace_step_find(void *task);
+int trace_step_dispatch(void *task, void *regs, uint64_t esr);
+int trace_step_any_active(void *task);
 int trace_step_event(struct trace_target *t, void *regs, uint64_t esr);
 int trace_step_target_paused(const struct trace_target *t);
 extern uint32_t g_soft_calls;

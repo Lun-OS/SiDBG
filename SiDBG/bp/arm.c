@@ -405,12 +405,15 @@ static uint32_t arm_count_gates_locked(uint32_t arm_id)
     return n;
 }
 
-static int arm_gate_for_tid_locked(uint32_t tid)
+/* A task can hold one gate per arm, so several modules can gate the
+ * same task without sharing a trace target. */
+static int arm_gate_for_arm_tid_locked(uint32_t arm_id, uint32_t tid)
 {
     uint32_t i;
 
     for (i = 0; i < SIDBG_ARM_GATE_SLOTS; i++)
-        if (g_gates[i].state != GATE_FREE && g_gates[i].tid == tid)
+        if (g_gates[i].state != GATE_FREE &&
+            g_gates[i].arm_id == arm_id && g_gates[i].tid == tid)
             return 1;
     return 0;
 }
@@ -915,7 +918,7 @@ static void arm_mmap_after(hook_fargs8_t *fargs, void *udata)
                 continue;
             module_base = (uint64_t)ret;
         }
-        if (arm_gate_for_tid_locked(cur_tid)) {
+        if (arm_gate_for_arm_tid_locked(a->id, cur_tid)) {
             a->error = -SIDBG_EBUSY;
             a->gate_errors++;
             arm_set_state_locked(a, SIDBG_TRACE_ARM_STATE_ERROR);
@@ -1003,7 +1006,7 @@ static void arm_fork_cb(void *data, void *parent, void *child)
             continue;
         if (arm_count_gates_locked(a->id) >= a->max_tids)
             continue;
-        if (arm_gate_for_tid_locked(ctid))
+        if (arm_gate_for_arm_tid_locked(a->id, ctid))
             continue;
         g = arm_gate_alloc_locked();
         if (!g) {

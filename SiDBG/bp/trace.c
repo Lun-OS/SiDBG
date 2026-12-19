@@ -850,6 +850,46 @@ struct trace_target *trace_step_find(void *task)
     return 0;
 }
 
+/* Deliver one step to every live target of a task. Returns -1 when no
+ * target owns the task, 0 when targets exist but none keeps stepping,
+ * and 1 when stepping must continue. */
+int trace_step_dispatch(void *task, void *regs, uint64_t esr)
+{
+    uint32_t b;
+    struct trace_target *t;
+    int found = 0;
+    int keep = 0;
+
+    if (!task)
+        return -1;
+    b = task_hash(task);
+    for (t = g_buckets[b]; t; t = t->hnext) {
+        if (t->task != task || t->dead)
+            continue;
+        found = 1;
+        if (trace_step_event(t, regs, esr))
+            keep = 1;
+    }
+    if (!found)
+        return -1;
+    return keep ? 1 : 0;
+}
+
+int trace_step_any_active(void *task)
+{
+    uint32_t b;
+    struct trace_target *t;
+
+    if (!task)
+        return 0;
+    b = task_hash(task);
+    for (t = g_buckets[b]; t; t = t->hnext) {
+        if (t->task == task && !t->dead && !t->paused)
+            return 1;
+    }
+    return 0;
+}
+
 static struct trace_target *target_find_id(uint32_t id)
 {
     uint32_t i;
@@ -1779,15 +1819,42 @@ out:
     return rc;
 }
 
+static int target_other_live_task(void *task, struct trace_target *skip)
+{
+    uint32_t i;
+    unsigned long lf = 0;
+    int lm = raw_lock(&g_tbl_lock, &lf);
+    int found = 0;
+
+    for (i = 0; i < SIDBG_TRACE_TARGETS; i++) {
+        struct trace_target *o = &g_targets[i];
+
+        if (o->used && !o->dead && o != skip && o->task == task) {
+            found = 1;
+            break;
+        }
+    }
+    raw_unlock(&g_tbl_lock, lf, lm);
+    return found;
+}
+
 static void stop_target_locked(struct trace_target *t)
 {
+    void *task = t->task;
     int was_live = !t->dead;
 
     if (was_live) {
-        trace_step_disable(t->task);
-        target_hash_remove(t);
+        unsigned long lf = 0;
+        int lm = raw_lock(&g_tbl_lock, &lf);
+
+        target_hash_remove_locked(t);
         t->dead = 1;
-        trace_step_cpu_clear();
+        raw_unlock(&g_tbl_lock, lf, lm);
+        if (!target_other_live_task(task, t)) {
+            trace_step_disable(task);
+            if (!any_live_step_target())
+                trace_step_cpu_clear();
+        }
     }
     target_free(t);
     maybe_step_probe_off();
